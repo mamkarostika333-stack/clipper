@@ -24,7 +24,7 @@ def _load_segments(cache_file: Path) -> list[Segment] | None:
 def run_pipeline(
     src: str,
     out_dir: str = "output",
-    max_clips: int = 6,
+    max_clips: int = 10,
     min_len: int = 15,
     max_len: int = 60,
     whisper_model: str = "small",

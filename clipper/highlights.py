@@ -7,25 +7,33 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .transcribe import Segment
 
-SYSTEM_PROMPT = """You are an editor that finds the most engaging moments in a stream/video transcript.
+SYSTEM_PROMPT = """You are a strict TikTok/Shorts editor that finds the most engaging moments in a stream/video transcript.
 You will receive transcript lines with timestamps in seconds.
-Select up to {max_clips} distinct highlight moments that would work as short vertical clips (TikTok/Shorts/Reels).
+Select up to {max_clips} distinct highlight moments that would work as short vertical clips.
 Rules:
 - Each clip must be between {min_len} and {max_len} seconds long.
 - Clips must not overlap.
 - Prefer moments with strong emotion, punchlines, big plays, hot takes or a clear story arc.
 - A clip should start a couple of seconds before the key moment and end after it.
+Quality bar (very important):
+- A clip must be understandable WITHOUT the rest of the stream: a self-contained joke, story, argument or big play.
+- Skip silence, background gameplay without interesting speech, inside jokes that need earlier context, filler talk and reactions to things not explained in the clip.
+- The first 3 seconds must hook the viewer.
+- Mentally rate each candidate 1-10 for entertainment value; only include moments you would rate 8 or higher.
+- If there are fewer good moments than {max_clips}, return fewer clips. Quality over quantity - a boring clip is worse than a missing one.
 Respond ONLY with JSON in this exact schema:
-{{"clips": [{{"title": "short catchy title", "start": <float seconds>, "end": <float seconds>, "reason": "why this moment works"}}]}}"""
+{{"clips": [{{"title": "short catchy title", "start": <float seconds>, "end": <float seconds>, "score": <int 1-10>, "reason": "why this moment works"}}]}}"""
 
-PICK_PROMPT = """You are given candidate highlight moments (as JSON) found by a first pass over a long stream transcript, each with start/end in seconds, a title and a reason.
+PICK_PROMPT = """You are given candidate highlight moments (as JSON) found by a first pass over a long stream transcript, each with start/end in seconds, a title, a score and a reason.
 Select up to {max_clips} the very best distinct moments for short vertical clips (TikTok/Shorts/Reels).
 Rules:
 - Chosen clips must not overlap in time.
 - Prefer variety: do not pick many moments from the same part of the stream.
+- Rank by the score and how entertaining the reason sounds; strongly prefer moments a viewer with zero context would enjoy.
+- It is better to return fewer clips than to include boring ones.
 - Keep the original start/end values (you may trim them slightly to fit {min_len}-{max_len} seconds).
 Respond ONLY with JSON in the same schema:
-{{"clips": [{{"title": "...", "start": <float>, "end": <float>, "reason": "..."}}]}}"""
+{{"clips": [{{"title": "...", "start": <float>, "end": <float>, "score": <int 1-10>, "reason": "..."}}]}}"""
 
 
 def _parse_raw(raw: str, min_len: int, max_len: int, max_clips: int = 6) -> list[dict]:
@@ -47,12 +55,17 @@ def _clamp(clips: list[dict], min_len: int, max_len: int) -> list[dict]:
             end = start + min_len
         if end - start > max_len:
             end = start + max_len
-        result.append({
+        entry = {
             "title": str(clip.get("title", "clip")).strip()[:80],
             "start": round(start, 2),
             "end": round(end, 2),
             "reason": str(clip.get("reason", "")).strip(),
-        })
+        }
+        try:
+            entry["score"] = int(clip.get("score", 8))
+        except (TypeError, ValueError):
+            entry["score"] = 8
+        result.append(entry)
     result.sort(key=lambda c: c["start"])
     return result
 
@@ -366,4 +379,7 @@ def find_highlights(
         clips = _parse_raw(raw, min_len, max_len, max_clips)
     except Exception:
         clips = candidates
+    strong = [c for c in clips if c.get("score", 8) >= 7]
+    if strong:
+        clips = strong
     return _drop_overlaps(clips)[:max_clips]

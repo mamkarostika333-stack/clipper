@@ -18,7 +18,7 @@ def main() -> None:
     )
     parser.add_argument("input", help="Path to source video (mp4/mkv/...)")
     parser.add_argument("-o", "--out", default="output", help="Output directory")
-    parser.add_argument("--max-clips", type=int, default=6)
+    parser.add_argument("--max-clips", type=int, default=10)
     parser.add_argument("--min-len", type=int, default=15, help="Minimum clip length, seconds")
     parser.add_argument("--max-len", type=int, default=60, help="Maximum clip length, seconds")
     parser.add_argument("--whisper-model", default=None, help="Overrides WHISPER_MODEL from .env")
