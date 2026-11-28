@@ -99,15 +99,16 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
             with urllib.request.urlopen(req, timeout=600) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             break
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "ignore")[:300]
+            if e.code in (429, 500, 503) and delay != delays[-1]:
+                print(f"      Gemini HTTP {e.code}, retrying in {delay}s... (attempt {attempt}/{len(delays)}) [{detail[:120]}]", flush=True)
+                continue
+            raise RuntimeError(f"Gemini API error {e.code}: {detail}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             if delay == delays[-1]:
                 raise RuntimeError(f"Gemini request failed after retries: {e}") from e
             continue
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "ignore")[:300]
-            if e.code in (429, 500, 503) and delay != delays[-1]:
-                continue
-            raise RuntimeError(f"Gemini API error {e.code}: {detail}") from e
     return _extract_text(data)
 
 
