@@ -1,3 +1,4 @@
+import os
 import re
 from pathlib import Path
 
@@ -6,8 +7,10 @@ def is_url(src: str) -> bool:
     return bool(re.match(r"^https?://", src.strip(), flags=re.IGNORECASE)) or src.strip().startswith("www.")
 
 
-def download_video(src: str, out_dir: Path, max_height: int = 1080) -> tuple[str, str]:
+def download_video(src: str, out_dir: Path) -> tuple[str, str]:
     import yt_dlp
+
+    max_height = int(os.environ.get("DOWNLOAD_HEIGHT", "1080"))
 
     out_dir.mkdir(parents=True, exist_ok=True)
     opts = {
