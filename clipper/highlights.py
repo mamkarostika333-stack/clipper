@@ -46,18 +46,37 @@ def _clamp(clips: list[dict], min_len: int, max_len: int) -> list[dict]:
     return result
 
 
+def _extract_text(data: dict) -> str:
+    if isinstance(data.get("output_text"), str):
+        return data["output_text"]
+    texts: list[str] = []
+
+    def walk(value) -> None:
+        if isinstance(value, dict):
+            if isinstance(value.get("text"), str):
+                texts.append(value["text"])
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(data.get("output", data))
+    return "\n".join(texts)
+
+
 def _ask_gemini(prompt: str, transcript: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+    url = "https://generativelanguage.googleapis.com/v1beta/interactions"
     body = {
-        "contents": [{"parts": [{"text": prompt + "\n\nTRANSCRIPT:\n" + transcript}]}],
-        "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
+        "model": model,
+        "input": [{"type": "text", "text": prompt + "\n\nTRANSCRIPT:\n" + transcript}],
     }
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
     try:
@@ -66,7 +85,7 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "ignore")[:300]
         raise RuntimeError(f"Gemini API error {e.code}: {detail}") from e
-    return data["candidates"][0]["content"]["parts"][0]["text"]
+    return _extract_text(data)
 
 
 def _ask_mistral(prompt: str, transcript: str) -> str:
