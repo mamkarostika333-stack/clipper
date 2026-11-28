@@ -76,6 +76,30 @@ def _extract_text(data: dict) -> str:
     return "\n".join(texts)
 
 
+def _post_with_retries(req: urllib.request.Request, service: str) -> dict:
+    delays = [10, 30, 60, 120, 180]
+    for attempt, delay in enumerate([0] + delays):
+        if delay:
+            print(f"      {service} did not respond, retrying in {delay}s... (attempt {attempt}/{len(delays)})", flush=True)
+            time.sleep(delay)
+        try:
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "ignore")[:300]
+            low = detail.lower()
+            if e.code == 429 and ("per day" in low or "per_day" in low or "daily" in low or "limit: " in low and "day" in low):
+                raise RuntimeError(f"{service} daily free limit reached: {detail}") from e
+            if e.code in (429, 500, 502, 503) and delay != delays[-1]:
+                print(f"      {service} HTTP {e.code}, retrying in {delay}s... (attempt {attempt}/{len(delays)}) [{detail[:120]}]", flush=True)
+                continue
+            raise RuntimeError(f"{service} API error {e.code}: {detail}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            if delay == delays[-1]:
+                raise RuntimeError(f"{service} request failed after retries: {e}") from e
+            continue
+
+
 def _ask_gemini(prompt: str, transcript: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
@@ -90,26 +114,31 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    delays = [10, 30, 60, 120, 180]
-    for attempt, delay in enumerate([0] + delays):
-        if delay:
-            print(f"      Gemini did not respond, retrying in {delay}s... (attempt {attempt}/{len(delays)})")
-            time.sleep(delay)
-        try:
-            with urllib.request.urlopen(req, timeout=600) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            break
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "ignore")[:300]
-            if e.code in (429, 500, 503) and delay != delays[-1]:
-                print(f"      Gemini HTTP {e.code}, retrying in {delay}s... (attempt {attempt}/{len(delays)}) [{detail[:120]}]", flush=True)
-                continue
-            raise RuntimeError(f"Gemini API error {e.code}: {detail}") from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            if delay == delays[-1]:
-                raise RuntimeError(f"Gemini request failed after retries: {e}") from e
-            continue
-    return _extract_text(data)
+    return _extract_text(_post_with_retries(req, "Gemini"))
+
+
+def _ask_groq(prompt: str, transcript: str) -> str:
+    api_key = os.environ.get("GROQ_API_KEY")
+    model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": transcript},
+        ],
+        "temperature": 0.3,
+        "response_format": {"type": "json_object"},
+        "max_tokens": 4096,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    data = _post_with_retries(req, "Groq")
+    return data["choices"][0]["message"]["content"]
 
 
 def _ask_mistral(prompt: str, transcript: str) -> str:
@@ -156,13 +185,15 @@ def _drop_overlaps(clips: list[dict]) -> list[dict]:
 
 
 def _ask_llm(prompt: str, transcript: str) -> str:
+    if os.environ.get("GROQ_API_KEY"):
+        return _ask_groq(prompt, transcript)
     if os.environ.get("GEMINI_API_KEY"):
         return _ask_gemini(prompt, transcript)
     if os.environ.get("MISTRAL_API_KEY"):
         return _ask_mistral(prompt, transcript)
     raise RuntimeError(
-        "No API key found: set GEMINI_API_KEY (free, from aistudio.google.com) "
-        "or MISTRAL_API_KEY in .env"
+        "No API key found: set GROQ_API_KEY (free, from console.groq.com) or "
+        "GEMINI_API_KEY (free, from aistudio.google.com) in .env"
     )
 
 
