@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -79,12 +80,20 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "ignore")[:300]
-        raise RuntimeError(f"Gemini API error {e.code}: {detail}") from e
+    delays = [5, 15, 30, 60]
+    for attempt, delay in enumerate([0] + delays):
+        if delay:
+            print(f"      Gemini is busy (503), retrying in {delay}s... (attempt {attempt}/{len(delays)})")
+            time.sleep(delay)
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "ignore")[:300]
+            if e.code in (429, 500, 503) and delay != delays[-1]:
+                continue
+            raise RuntimeError(f"Gemini API error {e.code}: {detail}") from e
     return _extract_text(data)
 
 
