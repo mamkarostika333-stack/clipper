@@ -80,7 +80,7 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    delays = [5, 15, 30, 60]
+    delays = [10, 30, 60, 120, 180]
     for attempt, delay in enumerate([0] + delays):
         if delay:
             print(f"      Gemini is busy (503), retrying in {delay}s... (attempt {attempt}/{len(delays)})")
