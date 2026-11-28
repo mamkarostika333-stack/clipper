@@ -1,8 +1,16 @@
 @echo off
-cd /d C:\projects
+cd /d "%~dp0"
+echo Current folder: %CD%
+
+if not exist .venv\Scripts\activate.bat (
+    echo ERROR: .venv not found in this folder.
+    echo Run the setup steps first, or put run.bat into C:\projects
+    pause
+    exit /b 1
+)
 
 call .venv\Scripts\activate.bat
-if exist C:\projects\ffmpeg\bin\ffmpeg.exe set PATH=C:\projects\ffmpeg\bin;%PATH%
+if exist ffmpeg\bin\ffmpeg.exe set PATH=%CD%\ffmpeg\bin;%PATH%
 
 set PYTHONUTF8=1
 set HTTP_PROXY=http://127.0.0.1:10809
@@ -15,15 +23,14 @@ echo  Clipper: video -^> vertical clips
 echo ============================================
 set "VIDEO="
 set /p VIDEO="Video path (drag and drop the file here, then press Enter): "
-if "%VIDEO%"=="" goto :novideo
+if not defined VIDEO (
+    echo No video path given.
+    pause
+    exit /b 1
+)
 set "VIDEO=%VIDEO:"=%"
 
 python -m clipper "%VIDEO%" -o output --language ru
 echo.
-echo Done. Clips are in C:\projects\output
-pause
-exit /b
-
-:novideo
-echo No video path given.
+echo Done. Clips are in %CD%\output
 pause
