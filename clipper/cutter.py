@@ -5,9 +5,9 @@ from pathlib import Path
 from .transcribe import Segment
 
 SUB_STYLE = (
-    "FontName=Arial,FontSize=18,Bold=1,"
+    "FontName=Arial,FontSize=12,Bold=1,"
     "PrimaryColour=&H00FFFFFF,BackColour=&H60000000,"
-    "BorderStyle=4,Shadow=0,Alignment=2,MarginV=70"
+    "BorderStyle=4,Shadow=0,Alignment=2,MarginV=60"
 )
 
 
@@ -25,6 +25,24 @@ def _fmt_ts(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+CUE_LIMIT = 42
+
+
+def _split_text(text: str, limit: int) -> list[str]:
+    words = text.split()
+    chunks: list[str] = []
+    cur = ""
+    for word in words:
+        if cur and len(cur) + 1 + len(word) > limit:
+            chunks.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
 def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> Path | None:
     cues = []
     buf_text = ""
@@ -37,8 +55,16 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
         text = seg.text.strip()
         if not text:
             continue
+        if not buf_text and len(text) > CUE_LIMIT:
+            parts = _split_text(text, CUE_LIMIT)
+            duration = max(0.5, min(end, seg.end) - max(start, seg.start))
+            step = duration / len(parts)
+            for j, part in enumerate(parts):
+                cues.append((max(start, seg.start) + step * j, max(start, seg.start) + step * (j + 1), part))
+            prev_end = min(end, seg.end)
+            continue
         gap = (seg.start - prev_end) if prev_end is not None else 0.0
-        if buf_text and (gap > 0.7 or len(buf_text) + len(text) > 70):
+        if buf_text and (gap > 0.7 or len(buf_text) + len(text) > CUE_LIMIT):
             cues.append((buf_start, prev_end, buf_text))
             buf_text, buf_start = "", None
         buf_text = f"{buf_text} {text}".strip()
@@ -74,21 +100,24 @@ def cut_vertical(
         f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
         f"crop={width}:{height},gblur=sigma=20[bgb]",
         f"[fg]scale={width}:-2[fgs]",
-        f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2",
+        f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p",
     ]
     if srt_path is not None:
         filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{SUB_STYLE}'"
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
+    base = [
         "ffmpeg", "-y",
         "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", src,
         "-filter_complex", ";".join(filters),
         "-map", "0:a?",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
         "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart",
-        str(out_path),
     ]
-    subprocess.run(cmd, check=True, capture_output=True)
+    gpu_args = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0"]
+    cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
+    try:
+        subprocess.run(base + gpu_args + [str(out_path)], check=True, capture_output=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True)
     return out_path

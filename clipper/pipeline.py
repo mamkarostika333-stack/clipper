@@ -1,5 +1,6 @@
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .cutter import build_srt, cut_vertical, _safe_name
@@ -65,17 +66,26 @@ def run_pipeline(
     clips = find_highlights(segments, max_clips=max_clips, min_len=min_len, max_len=max_len)
     print(f"      {len(clips)} clips found, took {_fmt(time.time() - t0)}")
 
-    print("[3/3] Cutting vertical clips...")
+    print("[3/3] Cutting vertical clips (2 in parallel)...")
     t0 = time.time()
-    results = []
-    for i, clip in enumerate(clips, start=1):
-        name = _safe_name(clip["title"], i)
+
+    def cut_one(index: int, clip: dict):
+        name = _safe_name(clip["title"], index)
         srt = None
         if with_subs:
             srt = build_srt(segments, clip["start"], clip["end"], out_path / f"{name}.srt")
         out_file = cut_vertical(src, out_path / f"{name}.mp4", clip["start"], clip["end"], srt)
-        results.append({**clip, "file": str(out_file)})
-        print(f"      [{i}/{len(clips)}] ok: {out_file.name} [{clip['start']:.0f}s - {clip['end']:.0f}s] {clip['title']}")
+        return index, clip, out_file
+
+    results = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(cut_one, i, clip) for i, clip in enumerate(clips, start=1)]
+        for fut in as_completed(futures):
+            index, clip, out_file = fut.result()
+            results.append({**clip, "file": str(out_file)})
+            print(f"      [{index}/{len(clips)}] ok: {out_file.name} [{clip['start']:.0f}s - {clip['end']:.0f}s] {clip['title']}", flush=True)
+
+    results.sort(key=lambda r: r["start"])
 
     (out_path / "clips.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"

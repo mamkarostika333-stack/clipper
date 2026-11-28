@@ -22,6 +22,8 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
         "merge_output_format": "mp4",
         "noplaylist": True,
         "no_warnings": True,
+        "concurrent_fragment_downloads": 8,
+        "retries": 3,
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(src, download=True)
