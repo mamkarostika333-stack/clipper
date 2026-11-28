@@ -17,8 +17,17 @@ Rules:
 Respond ONLY with JSON in this exact schema:
 {{"clips": [{{"title": "short catchy title", "start": <float seconds>, "end": <float seconds>, "reason": "why this moment works"}}]}}"""
 
+PICK_PROMPT = """You are given candidate highlight moments (as JSON) found by a first pass over a long stream transcript, each with start/end in seconds, a title and a reason.
+Select up to {max_clips} the very best distinct moments for short vertical clips (TikTok/Shorts/Reels).
+Rules:
+- Chosen clips must not overlap in time.
+- Prefer variety: do not pick many moments from the same part of the stream.
+- Keep the original start/end values (you may trim them slightly to fit {min_len}-{max_len} seconds).
+Respond ONLY with JSON in the same schema:
+{{"clips": [{{"title": "...", "start": <float>, "end": <float>, "reason": "..."}}]}}"""
 
-def _parse_raw(raw: str, min_len: int, max_len: int) -> list[dict]:
+
+def _parse_raw(raw: str, min_len: int, max_len: int, max_clips: int = 6) -> list[dict]:
     raw = raw.strip()
     if raw.startswith("```"):
         raw = raw.strip("`").lstrip()
@@ -118,22 +127,83 @@ def _ask_mistral(prompt: str, transcript: str) -> str:
     return response.choices[0].message.content
 
 
+def _split_chunks(segments: list[Segment], chunk_seconds: float) -> list[list[Segment]]:
+    chunks: list[list[Segment]] = []
+    current: list[Segment] = []
+    chunk_start: float | None = None
+    for seg in segments:
+        if chunk_start is None:
+            chunk_start = seg.start
+        current.append(seg)
+        if seg.end - chunk_start >= chunk_seconds:
+            chunks.append(current)
+            current = []
+            chunk_start = None
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _drop_overlaps(clips: list[dict]) -> list[dict]:
+    result: list[dict] = []
+    for clip in sorted(clips, key=lambda c: c["start"]):
+        if result and clip["start"] < result[-1]["end"]:
+            continue
+        result.append(clip)
+    return result
+
+
+def _ask_llm(prompt: str, transcript: str) -> str:
+    if os.environ.get("GEMINI_API_KEY"):
+        return _ask_gemini(prompt, transcript)
+    if os.environ.get("MISTRAL_API_KEY"):
+        return _ask_mistral(prompt, transcript)
+    raise RuntimeError(
+        "No API key found: set GEMINI_API_KEY (free, from aistudio.google.com) "
+        "or MISTRAL_API_KEY in .env"
+    )
+
+
 def find_highlights(
     segments: list[Segment],
     max_clips: int = 6,
     min_len: int = 15,
     max_len: int = 60,
 ) -> list[dict]:
-    prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
-    transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in segments)
+    if not segments:
+        return []
+    total = segments[-1].end - segments[0].start
+    chunk_seconds = int(os.environ.get("CHUNK_MINUTES", "20")) * 60
 
-    if os.environ.get("GEMINI_API_KEY"):
-        raw = _ask_gemini(prompt, transcript)
-    elif os.environ.get("MISTRAL_API_KEY"):
-        raw = _ask_mistral(prompt, transcript)
-    else:
-        raise RuntimeError(
-            "No API key found: set GEMINI_API_KEY (free, from aistudio.google.com) "
-            "or MISTRAL_API_KEY in .env"
-        )
-    return _parse_raw(raw, min_len, max_len)
+    if total <= chunk_seconds:
+        prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
+        transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in segments)
+        return _parse_raw(_ask_llm(prompt, transcript), min_len, max_len, max_clips)
+
+    chunks = _split_chunks(segments, chunk_seconds)
+    per_chunk = max(2, max_clips // 2)
+    print(f"      long video ({int(total // 60)} min) -> analyzing in {len(chunks)} parts")
+
+    candidates: list[dict] = []
+    for i, chunk in enumerate(chunks, start=1):
+        t0 = time.time()
+        print(f"      part {i}/{len(chunks)}...", flush=True)
+        prompt = SYSTEM_PROMPT.format(max_clips=per_chunk, min_len=min_len, max_len=max_len)
+        transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in chunk)
+        try:
+            candidates.extend(_parse_raw(_ask_llm(prompt, transcript), min_len, max_len, per_chunk))
+        except Exception as e:
+            print(f"      part {i} failed ({e}), skipping")
+        print(f"      part {i}/{len(chunks)} done in {time.time() - t0:.0f}s, candidates so far: {len(candidates)}")
+
+    if not candidates:
+        raise RuntimeError("LLM returned no candidates for any part")
+
+    print(f"      final pick from {len(candidates)} candidates...")
+    pick_prompt = PICK_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
+    try:
+        raw = _ask_llm(pick_prompt, json.dumps(candidates, ensure_ascii=False))
+        clips = _parse_raw(raw, min_len, max_len, max_clips)
+    except Exception:
+        clips = candidates
+    return _drop_overlaps(clips)[:max_clips]
