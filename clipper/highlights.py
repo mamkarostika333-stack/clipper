@@ -83,12 +83,16 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
     delays = [10, 30, 60, 120, 180]
     for attempt, delay in enumerate([0] + delays):
         if delay:
-            print(f"      Gemini is busy (503), retrying in {delay}s... (attempt {attempt}/{len(delays)})")
+            print(f"      Gemini did not respond, retrying in {delay}s... (attempt {attempt}/{len(delays)})")
             time.sleep(delay)
         try:
-            with urllib.request.urlopen(req, timeout=180) as resp:
+            with urllib.request.urlopen(req, timeout=600) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             break
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            if delay == delays[-1]:
+                raise RuntimeError(f"Gemini request failed after retries: {e}") from e
+            continue
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "ignore")[:300]
             if e.code in (429, 500, 503) and delay != delays[-1]:
