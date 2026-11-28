@@ -1,4 +1,5 @@
 import os
+import time
 from dataclasses import dataclass
 
 
@@ -9,19 +10,41 @@ class Segment:
     text: str
 
 
+def _fmt(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
 def transcribe(path: str, model_size: str = "small", language: str | None = None) -> list[Segment]:
     from faster_whisper import WhisperModel
 
     device = os.environ.get("WHISPER_DEVICE", "cpu")
     compute = "auto" if device != "cpu" else "int8"
+    print(f"      loading whisper model '{model_size}' on {device}...")
     model = WhisperModel(model_size, device=device, compute_type=compute)
-    segments, _info = model.transcribe(
+    segments_iter, info = model.transcribe(
         path,
         language=language,
         vad_filter=True,
     )
-    return [
-        Segment(start=seg.start, end=seg.end, text=seg.text.strip())
-        for seg in segments
-        if seg.text.strip()
-    ]
+    duration = info.duration or 0.0
+    out: list[Segment] = []
+    t0 = time.time()
+    for seg in segments_iter:
+        text = seg.text.strip()
+        if text:
+            out.append(Segment(start=seg.start, end=seg.end, text=text))
+        if duration:
+            elapsed = time.time() - t0
+            speed = seg.end / elapsed if elapsed > 1 else 0.0
+            eta = (duration - seg.end) / speed if speed else 0.0
+            print(
+                f"\r      transcription: {seg.end / duration * 100:5.1f}%  "
+                f"[{_fmt(seg.end)}/{_fmt(duration)}]"
+                + (f"  speed x{speed:.1f}  ETA {_fmt(eta)}" if speed else ""),
+                end="",
+                flush=True,
+            )
+    if duration:
+        print()
+    return out
