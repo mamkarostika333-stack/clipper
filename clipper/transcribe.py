@@ -20,7 +20,7 @@ def transcribe(path: str, model_size: str = "small", language: str | None = None
 
     device = os.environ.get("WHISPER_DEVICE", "cpu")
     if device != "cpu":
-        compute = os.environ.get("WHISPER_COMPUTE", "float16")
+        compute = os.environ.get("WHISPER_COMPUTE", "int8_float16")
     else:
         compute = os.environ.get("WHISPER_COMPUTE", "int8")
     beam_size = int(os.environ.get("BEAM_SIZE", "1"))
