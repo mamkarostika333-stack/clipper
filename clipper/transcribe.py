@@ -19,13 +19,19 @@ def transcribe(path: str, model_size: str = "small", language: str | None = None
     from faster_whisper import WhisperModel
 
     device = os.environ.get("WHISPER_DEVICE", "cpu")
-    compute = "auto" if device != "cpu" else "int8"
+    if device != "cpu":
+        compute = os.environ.get("WHISPER_COMPUTE", "float16")
+    else:
+        compute = os.environ.get("WHISPER_COMPUTE", "int8")
+    beam_size = int(os.environ.get("BEAM_SIZE", "1"))
     print(f"      loading whisper model '{model_size}' on {device}...")
     model = WhisperModel(model_size, device=device, compute_type=compute)
     segments_iter, info = model.transcribe(
         path,
         language=language,
         vad_filter=True,
+        beam_size=beam_size,
+        condition_on_previous_text=False,
     )
     duration = info.duration or 0.0
     out: list[Segment] = []
