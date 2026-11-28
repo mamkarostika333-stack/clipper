@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from .cutter import build_srt, cut_vertical, _safe_name
+from .downloader import download_video, is_url
 from .highlights import find_highlights
 from .transcribe import Segment, transcribe
 
@@ -26,11 +27,17 @@ def run_pipeline(
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
-    cache_file = out_path / "transcript.json"
+    if is_url(src):
+        print("[0/3] Downloading video from URL...")
+        src, video_id = download_video(src, out_path)
+        cache_file = out_path / f"transcript_{video_id}.json"
+    else:
+        cache_file = out_path / "transcript.json"
+
     segments = _load_segments(cache_file)
     if segments:
         print(f"[1/3] Using cached transcript ({len(segments)} segments, {cache_file})")
-        print("      (delete transcript.json to re-transcribe)")
+        print("      (delete this transcript_*.json to re-transcribe)")
     else:
         print(f"[1/3] Transcribing {src} (whisper model: {whisper_model})...")
         segments = transcribe(src, model_size=whisper_model, language=language)

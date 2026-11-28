@@ -23,7 +23,7 @@ echo  Clipper: video -^> vertical clips
 echo ============================================
 
 set "VIDEO=%~1"
-if not defined VIDEO set /p VIDEO="Video path (drag and drop the file here, then press Enter): "
+if not defined VIDEO set /p VIDEO="Video path OR video URL (drag file / paste link, then Enter): "
 if not defined VIDEO (
     echo No video path given.
     pause
