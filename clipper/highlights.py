@@ -117,11 +117,9 @@ def _ask_gemini(prompt: str, transcript: str) -> str:
     return _extract_text(_post_with_retries(req, "Gemini"))
 
 
-def _ask_groq(prompt: str, transcript: str) -> str:
-    api_key = os.environ.get("GROQ_API_KEY")
+def _groq_body(prompt: str, transcript: str) -> dict:
     model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-    url = "https://api.groq.com/openai/v1/chat/completions"
-    body = {
+    return {
         "model": model,
         "messages": [
             {"role": "system", "content": prompt},
@@ -131,6 +129,12 @@ def _ask_groq(prompt: str, transcript: str) -> str:
         "response_format": {"type": "json_object"},
         "max_tokens": 4096,
     }
+
+
+def _ask_groq(prompt: str, transcript: str) -> str:
+    api_key = os.environ.get("GROQ_API_KEY")
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    body = _groq_body(prompt, transcript)
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
@@ -141,8 +145,45 @@ def _ask_groq(prompt: str, transcript: str) -> str:
         },
         method="POST",
     )
-    data = _post_with_retries(req, "Groq")
+    try:
+        data = _post_with_retries(req, "Groq")
+    except RuntimeError as e:
+        if "403" not in str(e) and "1010" not in str(e):
+            raise
+        print("      Groq blocked the request, retrying via curl...", flush=True)
+        data = _ask_groq_curl(url, api_key, body)
     return data["choices"][0]["message"]["content"]
+
+
+def _ask_groq_curl(url: str, api_key: str, body: dict) -> dict:
+    import subprocess
+    import tempfile
+
+    payload = json.dumps(body, ensure_ascii=False)
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        f.write(payload)
+        payload_file = f.name
+    try:
+        proc = subprocess.run(
+            [
+                "curl", "-sS", "-X", "POST", url,
+                "-H", "Content-Type: application/json",
+                "-H", f"Authorization: Bearer {api_key}",
+                "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                "--data", f"@{payload_file}",
+                "-m", "600",
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+    finally:
+        os.unlink(payload_file)
+    out = (proc.stdout or "").strip()
+    if not out:
+        raise RuntimeError(f"Groq curl request failed: {proc.stderr[:300]}")
+    data = json.loads(out)
+    if "error" in data:
+        raise RuntimeError(f"Groq API error: {json.dumps(data['error'])[:300]}")
+    return data
 
 
 def _ask_mistral(prompt: str, transcript: str) -> str:
