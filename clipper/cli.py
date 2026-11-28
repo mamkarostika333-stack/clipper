@@ -1,4 +1,10 @@
 import argparse
+import os
+import sys
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 from dotenv import load_dotenv
 
@@ -15,7 +21,7 @@ def main() -> None:
     parser.add_argument("--max-clips", type=int, default=6)
     parser.add_argument("--min-len", type=int, default=15, help="Minimum clip length, seconds")
     parser.add_argument("--max-len", type=int, default=60, help="Maximum clip length, seconds")
-    parser.add_argument("--whisper-model", default="small")
+    parser.add_argument("--whisper-model", default=None, help="Overrides WHISPER_MODEL from .env")
     parser.add_argument("--language", default=None, help="Audio language code, e.g. ru")
     parser.add_argument("--no-subs", action="store_true", help="Do not burn subtitles")
     args = parser.parse_args()
@@ -26,7 +32,7 @@ def main() -> None:
         max_clips=args.max_clips,
         min_len=args.min_len,
         max_len=args.max_len,
-        whisper_model=args.whisper_model,
+        whisper_model=args.whisper_model or os.environ.get("WHISPER_MODEL", "small"),
         language=args.language,
         with_subs=not args.no_subs,
     )

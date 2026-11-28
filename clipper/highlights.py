@@ -24,7 +24,7 @@ def _parse_raw(raw: str, min_len: int, max_len: int) -> list[dict]:
         if raw.lower().startswith("json"):
             raw = raw[4:]
     data = json.loads(raw.strip())
-    return _clamp(data.get("clips", []), min_len, max_len)
+    return _clamp(data.get("clips", [])[:max_clips], min_len, max_len)
 
 
 def _clamp(clips: list[dict], min_len: int, max_len: int) -> list[dict]:

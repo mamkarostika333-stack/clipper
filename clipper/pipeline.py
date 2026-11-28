@@ -6,6 +6,13 @@ from .highlights import find_highlights
 from .transcribe import Segment, transcribe
 
 
+def _load_segments(cache_file: Path) -> list[Segment] | None:
+    if not cache_file.exists():
+        return None
+    data = json.loads(cache_file.read_text(encoding="utf-8"))
+    return [Segment(start=s["start"], end=s["end"], text=s["text"]) for s in data]
+
+
 def run_pipeline(
     src: str,
     out_dir: str = "output",
@@ -19,9 +26,23 @@ def run_pipeline(
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
-    print(f"[1/3] Transcribing {src} (whisper model: {whisper_model})...")
-    segments = transcribe(src, model_size=whisper_model, language=language)
-    print(f"      {len(segments)} transcript segments")
+    cache_file = out_path / "transcript.json"
+    segments = _load_segments(cache_file)
+    if segments:
+        print(f"[1/3] Using cached transcript ({len(segments)} segments, {cache_file})")
+        print("      (delete transcript.json to re-transcribe)")
+    else:
+        print(f"[1/3] Transcribing {src} (whisper model: {whisper_model})...")
+        segments = transcribe(src, model_size=whisper_model, language=language)
+        cache_file.write_text(
+            json.dumps(
+                [{"start": s.start, "end": s.end, "text": s.text} for s in segments],
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(f"      {len(segments)} transcript segments (cached to {cache_file})")
 
     print("[2/3] Asking LLM for highlights...")
     clips = find_highlights(segments, max_clips=max_clips, min_len=min_len, max_len=max_len)

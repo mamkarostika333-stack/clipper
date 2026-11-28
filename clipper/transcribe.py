@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 
 
@@ -11,7 +12,9 @@ class Segment:
 def transcribe(path: str, model_size: str = "small", language: str | None = None) -> list[Segment]:
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(model_size, device="auto", compute_type="auto")
+    device = os.environ.get("WHISPER_DEVICE", "cpu")
+    compute = "auto" if device != "cpu" else "int8"
+    model = WhisperModel(model_size, device=device, compute_type=compute)
     segments, _info = model.transcribe(
         path,
         language=language,

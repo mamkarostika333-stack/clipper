@@ -4,7 +4,7 @@ echo Current folder: %CD%
 
 if not exist .venv\Scripts\activate.bat (
     echo ERROR: .venv not found in this folder.
-    echo Run the setup steps first, or put run.bat into C:\projects
+    echo Put run.bat into C:\projects and run the setup steps first.
     pause
     exit /b 1
 )
@@ -21,8 +21,9 @@ set NO_PROXY=
 echo ============================================
 echo  Clipper: video -^> vertical clips
 echo ============================================
-set "VIDEO="
-set /p VIDEO="Video path (drag and drop the file here, then press Enter): "
+
+set "VIDEO=%~1"
+if not defined VIDEO set /p VIDEO="Video path (drag and drop the file here, then press Enter): "
 if not defined VIDEO (
     echo No video path given.
     pause

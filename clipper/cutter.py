@@ -4,6 +4,12 @@ from pathlib import Path
 
 from .transcribe import Segment
 
+SUB_STYLE = (
+    "FontName=Arial,FontSize=18,Bold=1,"
+    "PrimaryColour=&H00FFFFFF,BackColour=&H60000000,"
+    "BorderStyle=4,Shadow=0,Alignment=2,MarginV=70"
+)
+
 
 def _safe_name(title: str, index: int) -> str:
     slug = re.sub(r"[^\w\s-]", "", title, flags=re.UNICODE).strip().lower()
@@ -20,18 +26,34 @@ def _fmt_ts(seconds: float) -> str:
 
 
 def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> Path | None:
-    lines = []
-    idx = 0
+    cues = []
+    buf_text = ""
+    buf_start = None
+    prev_end = None
+
     for seg in segments:
         if seg.end <= start or seg.start >= end:
             continue
-        idx += 1
-        rel_start = max(0.0, seg.start - start)
-        rel_end = min(end, seg.end) - start
         text = seg.text.strip()
         if not text:
             continue
-        lines.append(f"{idx}\n{_fmt_ts(rel_start)} --> {_fmt_ts(rel_end)}\n{text}\n")
+        gap = (seg.start - prev_end) if prev_end is not None else 0.0
+        if buf_text and (gap > 0.7 or len(buf_text) + len(text) > 70):
+            cues.append((buf_start, prev_end, buf_text))
+            buf_text, buf_start = "", None
+        buf_text = f"{buf_text} {text}".strip()
+        if buf_start is None:
+            buf_start = max(start, seg.start)
+        prev_end = min(end, seg.end)
+    if buf_text:
+        cues.append((buf_start, prev_end, buf_text))
+
+    lines = []
+    for idx, (cue_start, cue_end, text) in enumerate(cues, start=1):
+        cue_end = max(cue_end, cue_start + 0.8)
+        lines.append(
+            f"{idx}\n{_fmt_ts(cue_start - start)} --> {_fmt_ts(cue_end - start)}\n{text}\n"
+        )
     if not lines:
         return None
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -46,7 +68,6 @@ def cut_vertical(
     srt_path: Path | None = None,
     width: int = 1080,
     height: int = 1920,
-    style: str = "FontName=Arial,FontSize=16,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=60",
 ) -> Path:
     filters = [
         f"[0:v]split=2[bg][fg]",
@@ -56,7 +77,7 @@ def cut_vertical(
         f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2",
     ]
     if srt_path is not None:
-        filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{style}'"
+        filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{SUB_STYLE}'"
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
