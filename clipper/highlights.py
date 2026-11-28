@@ -204,6 +204,15 @@ def _ask_groq(prompt: str, transcript: str) -> str:
         elif "403" in msg or "1010" in msg or ("404" in msg and "Unknown request URL" in msg):
             print("      Groq blocked the request, retrying via curl...", flush=True)
             data = _ask_groq_curl(url, api_key, _groq_body(prompt, transcript))
+        elif "413" in msg or "request too large" in msg.lower():
+            model = os.environ.get("GROQ_MODEL", "")
+            smaller = model.replace("120b", "20b").replace("70b", "20b")
+            if smaller != model and smaller:
+                os.environ["GROQ_MODEL"] = smaller
+                print(f"      request too large for TPM limit, switching to '{smaller}'", flush=True)
+                data = _groq_request(url, api_key, _groq_body(prompt, transcript))
+            else:
+                raise
         else:
             raise
     return data["choices"][0]["message"]["content"]
