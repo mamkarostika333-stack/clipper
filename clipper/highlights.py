@@ -131,27 +131,71 @@ def _groq_body(prompt: str, transcript: str) -> dict:
     }
 
 
+def _groq_headers(api_key: str) -> dict:
+    return {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    }
+
+
+def _groq_request(url: str, api_key: str, body: dict) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers=_groq_headers(api_key),
+        method="POST",
+    )
+    return _post_with_retries(req, "Groq")
+
+
+def _groq_pick_model(api_key: str) -> str:
+    url = "https://api.groq.com/openai/v1/models"
+    req = urllib.request.Request(url, headers=_groq_headers(api_key))
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        ids = [m.get("id", "") for m in data.get("data", [])]
+    except Exception:
+        return ""
+
+    def score(mid: str) -> int:
+        low = mid.lower()
+        if any(x in low for x in ("whisper", "tts", "guard", "embed")):
+            return -1
+        s = 1
+        if "70b" in low:
+            s += 4
+        if "llama" in low:
+            s += 2
+        if "instruct" in low or "versatile" in low:
+            s += 2
+        return s
+
+    best = sorted((m for m in ids if score(m) > 0), key=score, reverse=True)
+    return best[0] if best else ""
+
+
 def _ask_groq(prompt: str, transcript: str) -> str:
     api_key = os.environ.get("GROQ_API_KEY")
     url = "https://api.groq.com/openai/v1/chat/completions"
-    body = _groq_body(prompt, transcript)
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        },
-        method="POST",
-    )
     try:
-        data = _post_with_retries(req, "Groq")
+        data = _groq_request(url, api_key, _groq_body(prompt, transcript))
     except RuntimeError as e:
-        if "403" not in str(e) and "1010" not in str(e):
+        msg = str(e)
+        if "404" in msg and ("model_not_found" in msg or "does not exist" in msg):
+            picked = _groq_pick_model(api_key)
+            if picked:
+                os.environ["GROQ_MODEL"] = picked
+                print(f"      Groq model not found, switching to '{picked}'", flush=True)
+                data = _groq_request(url, api_key, _groq_body(prompt, transcript))
+            else:
+                raise
+        elif "403" in msg or "1010" in msg:
+            print("      Groq blocked the request, retrying via curl...", flush=True)
+            data = _ask_groq_curl(url, api_key, _groq_body(prompt, transcript))
+        else:
             raise
-        print("      Groq blocked the request, retrying via curl...", flush=True)
-        data = _ask_groq_curl(url, api_key, body)
     return data["choices"][0]["message"]["content"]
 
 
