@@ -78,10 +78,8 @@ def _extract_text(data: dict) -> str:
 
 def _post_with_retries(req: urllib.request.Request, service: str) -> dict:
     delays = [10, 30, 60, 120, 180]
-    for attempt, delay in enumerate([0] + delays):
-        if delay:
-            print(f"      {service} did not respond, retrying in {delay}s... (attempt {attempt}/{len(delays)})", flush=True)
-            time.sleep(delay)
+    attempt = 0
+    while True:
         try:
             with urllib.request.urlopen(req, timeout=600) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -90,14 +88,21 @@ def _post_with_retries(req: urllib.request.Request, service: str) -> dict:
             low = detail.lower()
             if e.code == 429 and ("per day" in low or "per_day" in low or "daily" in low or "limit: " in low and "day" in low):
                 raise RuntimeError(f"{service} daily free limit reached: {detail}") from e
-            if e.code in (429, 500, 502, 503) and delay != delays[-1]:
-                print(f"      {service} HTTP {e.code}, retrying in {delay}s... (attempt {attempt}/{len(delays)}) [{detail[:120]}]", flush=True)
+            if e.code in (429, 500, 502, 503) and attempt < len(delays):
+                wait = min(delays[attempt], 30) if e.code == 429 else delays[attempt]
+                attempt += 1
+                print(f"      {service} HTTP {e.code}, retrying in {wait}s... (attempt {attempt}/{len(delays)}) [{detail[:120]}]", flush=True)
+                time.sleep(wait)
                 continue
             raise RuntimeError(f"{service} API error {e.code}: {detail}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            if delay == delays[-1]:
-                raise RuntimeError(f"{service} request failed after retries: {e}") from e
-            continue
+            if attempt < len(delays):
+                wait = delays[attempt]
+                attempt += 1
+                print(f"      {service} did not respond, retrying in {wait}s... (attempt {attempt}/{len(delays)})", flush=True)
+                time.sleep(wait)
+                continue
+            raise RuntimeError(f"{service} request failed after retries: {e}") from e
 
 
 def _ask_gemini(prompt: str, transcript: str) -> str:
