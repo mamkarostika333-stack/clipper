@@ -3,6 +3,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from .transcribe import Segment
 
@@ -182,19 +183,28 @@ def find_highlights(
 
     chunks = _split_chunks(segments, chunk_seconds)
     per_chunk = max(2, max_clips // 2)
-    print(f"      long video ({int(total // 60)} min) -> analyzing in {len(chunks)} parts")
+    parallel = max(1, int(os.environ.get("CHUNK_PARALLEL", "3")))
+    print(f"      long video ({int(total // 60)} min) -> analyzing in {len(chunks)} parts ({parallel} at a time)")
 
-    candidates: list[dict] = []
-    for i, chunk in enumerate(chunks, start=1):
+    def analyze_part(task: tuple[int, list[Segment]]) -> list[dict]:
+        i, chunk = task
         t0 = time.time()
         print(f"      part {i}/{len(chunks)}...", flush=True)
         prompt = SYSTEM_PROMPT.format(max_clips=per_chunk, min_len=min_len, max_len=max_len)
         transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in chunk)
         try:
-            candidates.extend(_parse_raw(_ask_llm(prompt, transcript), min_len, max_len, per_chunk))
+            clips = _parse_raw(_ask_llm(prompt, transcript), min_len, max_len, per_chunk)
         except Exception as e:
-            print(f"      part {i} failed ({e}), skipping")
-        print(f"      part {i}/{len(chunks)} done in {time.time() - t0:.0f}s, candidates so far: {len(candidates)}")
+            print(f"      part {i} failed ({e}), skipping", flush=True)
+            return []
+        print(f"      part {i}/{len(chunks)} done in {time.time() - t0:.0f}s", flush=True)
+        return clips
+
+    candidates: list[dict] = []
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
+        for part_clips in pool.map(analyze_part, enumerate(chunks, start=1)):
+            candidates.extend(part_clips)
+    print(f"      collected {len(candidates)} candidates from {len(chunks)} parts")
 
     if not candidates:
         raise RuntimeError("LLM returned no candidates for any part")
