@@ -18,6 +18,10 @@ set HTTPS_PROXY=http://127.0.0.1:10809
 set ALL_PROXY=
 set NO_PROXY=
 
+set PATH=%CD%\.venv\Lib\site-packages\nvidia\cublas\bin;%PATH%
+set PATH=%CD%\.venv\Lib\site-packages\nvidia\cudnn\bin;%PATH%
+set WHISPER_DEVICE=cuda
+
 echo ============================================
 echo  Clipper: video -^> vertical clips
 echo ============================================
