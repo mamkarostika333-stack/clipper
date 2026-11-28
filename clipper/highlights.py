@@ -238,14 +238,21 @@ def _ask_groq_curl(url: str, api_key: str, body: dict | None) -> dict:
             f.write(payload)
             payload_file = f.name
         cmd += ["-X", "POST", "--data", f"@{payload_file}", url]
+    proc = None
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        for attempt in range(3):
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if (proc.stdout or "").strip():
+                break
+            if attempt < 2:
+                print(f"      curl attempt {attempt + 1} failed ({(proc.stderr or '')[:80]}), retrying in 10s...", flush=True)
+                time.sleep(10)
     finally:
         if payload_file:
             os.unlink(payload_file)
-    out = (proc.stdout or "").strip()
+    out = (proc.stdout or "").strip() if proc else ""
     if not out:
-        raise RuntimeError(f"Groq curl request failed: {proc.stderr[:300]}")
+        raise RuntimeError(f"Groq curl request failed: {(proc.stderr if proc else '')[:300]}")
     data = json.loads(out)
     if "error" in data:
         raise RuntimeError(f"Groq API error: {json.dumps(data['error'])[:300]}")
@@ -317,7 +324,7 @@ def find_highlights(
     if not segments:
         return []
     total = segments[-1].end - segments[0].start
-    chunk_seconds = int(os.environ.get("CHUNK_MINUTES", "20")) * 60
+    chunk_seconds = int(os.environ.get("CHUNK_MINUTES", "12")) * 60
 
     if total <= chunk_seconds:
         prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
