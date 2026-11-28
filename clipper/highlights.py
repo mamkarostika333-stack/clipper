@@ -164,12 +164,14 @@ def _groq_pick_model(api_key: str) -> str:
 
     def score(mid: str) -> int:
         low = mid.lower()
-        if any(x in low for x in ("whisper", "tts", "guard", "embed")):
+        if any(x in low for x in ("whisper", "tts", "guard", "embed", "orpheus")):
             return -1
         s = 1
-        if "70b" in low:
+        if "120b" in low:
             s += 4
-        if "llama" in low:
+        if "70b" in low:
+            s += 3
+        if "llama" in low or "oss" in low or "qwen" in low:
             s += 2
         if "instruct" in low or "versatile" in low:
             s += 2
