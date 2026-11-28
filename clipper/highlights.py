@@ -155,9 +155,12 @@ def _groq_pick_model(api_key: str) -> str:
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        ids = [m.get("id", "") for m in data.get("data", [])]
     except Exception:
-        return ""
+        try:
+            data = _ask_groq_curl(url, api_key, None)
+        except Exception:
+            return ""
+    ids = [m.get("id", "") for m in data.get("data", [])]
 
     def score(mid: str) -> int:
         low = mid.lower()
@@ -199,28 +202,31 @@ def _ask_groq(prompt: str, transcript: str) -> str:
     return data["choices"][0]["message"]["content"]
 
 
-def _ask_groq_curl(url: str, api_key: str, body: dict) -> dict:
+def _ask_groq_curl(url: str, api_key: str, body: dict | None) -> dict:
     import subprocess
     import tempfile
 
-    payload = json.dumps(body, ensure_ascii=False)
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        f.write(payload)
-        payload_file = f.name
+    cmd = [
+        "curl", "-sS",
+        "-H", "Content-Type: application/json",
+        "-H", f"Authorization: Bearer {api_key}",
+        "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "-m", "600",
+    ]
+    payload_file = None
+    if body is None:
+        cmd += ["-X", "GET", url]
+    else:
+        payload = json.dumps(body, ensure_ascii=False)
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+            f.write(payload)
+            payload_file = f.name
+        cmd += ["-X", "POST", "--data", f"@{payload_file}", url]
     try:
-        proc = subprocess.run(
-            [
-                "curl", "-sS", "-X", "POST", url,
-                "-H", "Content-Type: application/json",
-                "-H", f"Authorization: Bearer {api_key}",
-                "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-                "--data", f"@{payload_file}",
-                "-m", "600",
-            ],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     finally:
-        os.unlink(payload_file)
+        if payload_file:
+            os.unlink(payload_file)
     out = (proc.stdout or "").strip()
     if not out:
         raise RuntimeError(f"Groq curl request failed: {proc.stderr[:300]}")
