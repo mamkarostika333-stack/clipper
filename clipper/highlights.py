@@ -201,7 +201,7 @@ def _ask_groq(prompt: str, transcript: str) -> str:
                 data = _groq_request(url, api_key, _groq_body(prompt, transcript))
             else:
                 raise
-        elif "403" in msg or "1010" in msg:
+        elif "403" in msg or "1010" in msg or ("404" in msg and "Unknown request URL" in msg):
             print("      Groq blocked the request, retrying via curl...", flush=True)
             data = _ask_groq_curl(url, api_key, _groq_body(prompt, transcript))
         else:
