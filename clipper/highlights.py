@@ -42,7 +42,14 @@ def _parse_raw(raw: str, min_len: int, max_len: int, max_clips: int = 6) -> list
         raw = raw.strip("`").lstrip()
         if raw.lower().startswith("json"):
             raw = raw[4:]
-    data = json.loads(raw.strip())
+    try:
+        data = json.loads(raw.strip())
+    except json.JSONDecodeError:
+        first = raw.find("{")
+        last = raw.rfind("}")
+        if first == -1 or last <= first:
+            raise
+        data = json.loads(raw[first:last + 1])
     return _clamp(data.get("clips", [])[:max_clips], min_len, max_len)
 
 
@@ -214,6 +221,11 @@ def _ask_groq(prompt: str, transcript: str) -> str:
                 data = _groq_request(url, api_key, _groq_body(prompt, transcript))
             else:
                 raise
+        elif "json_validate_failed" in msg:
+            print("      Groq JSON mode failed, retrying without JSON mode...", flush=True)
+            body = _groq_body(prompt, transcript)
+            body.pop("response_format", None)
+            data = _groq_request(url, api_key, body)
         elif "403" in msg or "1010" in msg or ("404" in msg and "Unknown request URL" in msg):
             print("      Groq blocked the request, retrying via curl...", flush=True)
             data = _ask_groq_curl(url, api_key, _groq_body(prompt, transcript))
