@@ -152,7 +152,8 @@ def _groq_body(prompt: str, transcript: str) -> dict:
         ],
         "temperature": 0.3,
         "response_format": {"type": "json_object"},
-        "max_tokens": 4096,
+        "reasoning_effort": os.environ.get("GROQ_REASONING", "low"),
+        "max_tokens": 8192,
     }
 
 
@@ -240,7 +241,18 @@ def _ask_groq(prompt: str, transcript: str) -> str:
                 raise
         else:
             raise
-    return data["choices"][0]["message"]["content"]
+    content = data["choices"][0]["message"]["content"]
+    if content.strip():
+        return content
+    print("      Groq returned empty content, retrying with low reasoning...", flush=True)
+    body = _groq_body(prompt, transcript)
+    body.pop("response_format", None)
+    body["reasoning_effort"] = "low"
+    data = _groq_request(url, api_key, body)
+    content = data["choices"][0]["message"]["content"]
+    if not content.strip():
+        raise RuntimeError("Groq returned empty response even after retry")
+    return content
 
 
 def _ask_groq_curl(url: str, api_key: str, body: dict | None) -> dict:
