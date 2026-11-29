@@ -15,11 +15,40 @@ def _fmt(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def _load_segments(cache_file: Path) -> list[Segment] | None:
+def _probe_duration(src: str) -> float | None:
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
+            capture_output=True, text=True, timeout=30,
+        )
+        return float(out.stdout.strip())
+    except Exception:
+        return None
+
+
+def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | None:
     if not cache_file.exists():
         return None
-    data = json.loads(cache_file.read_text(encoding="utf-8"))
-    return [Segment(start=s["start"], end=s["end"], text=s["text"]) for s in data]
+    try:
+        data = json.loads(cache_file.read_text(encoding="utf-8"))
+        segments = [Segment(start=s["start"], end=s["end"], text=s["text"]) for s in data]
+    except Exception:
+        return None
+    if src and segments:
+        duration = _probe_duration(src)
+        if duration:
+            drift = abs(segments[-1].end - duration)
+            if drift > max(30, duration * 0.05):
+                print(
+                    f"      cached transcript does not match this video "
+                    f"(cache {int(segments[-1].end // 60)} min vs video {int(duration // 60)} min) - re-transcribing",
+                    flush=True,
+                )
+                cache_file.unlink()
+                return None
+    return segments
 
 
 def run_pipeline(
@@ -44,10 +73,11 @@ def run_pipeline(
         print(f"      download took {_fmt(time.time() - t0)}")
     else:
         cache_file = out_path / "transcript.json"
+        video_id = Path(src).stem
 
     webcam = os.environ.get("WEBCAM_CROP", "").strip()
     if not webcam and os.environ.get("WEBCAM_AUTO", "1") != "0":
-        webcam_cache = out_path / "webcam_crop.txt"
+        webcam_cache = out_path / f"webcam_crop_{video_id}.txt"
         if webcam_cache.exists():
             webcam = webcam_cache.read_text(encoding="utf-8").strip()
             if webcam:
@@ -67,7 +97,7 @@ def run_pipeline(
     if banner:
         print(f"[0/3] Banner overlay enabled ({banner})")
 
-    segments = _load_segments(cache_file)
+    segments = _load_segments(cache_file, src)
     if segments:
         print(f"[1/3] Using cached transcript ({len(segments)} segments, {cache_file})")
     else:
@@ -82,7 +112,7 @@ def run_pipeline(
             ),
             encoding="utf-8",
         )
-        print(f"      {len(segments)} segments, took {_fmt(time.time() - t0)} (cached)")
+        print(f"      {len(segments)} segments, took {_fmt(time.time() - t0)} (cached to {cache_file.name})")
 
     print("[2/3] Asking LLM for highlights...")
     t0 = time.time()
