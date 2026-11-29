@@ -1,0 +1,34 @@
+@echo off
+cd /d "%~dp0"
+echo ============================================
+echo  Clipper updater
+echo ============================================
+
+for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py run.bat) do (
+    echo Updating %%F ...
+    powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%%F' -OutFile '%%F'"
+    if errorlevel 1 (
+        echo   failed, trying without proxy...
+        powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%%F' -OutFile '%%F' -Proxy 'http://127.0.0.1:10809'"
+    )
+)
+
+echo.
+echo Verifying...
+findstr /C:"6500" clipper\highlights.py >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: highlights.py looks OLD, download it manually via browser:
+    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/highlights.py
+) else (
+    echo highlights.py: OK
+)
+findstr /C:"BUILD" clipper\cli.py >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: cli.py looks OLD, download it manually via browser:
+    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
+) else (
+    echo cli.py: OK
+)
+echo.
+echo Update finished.
+pause
