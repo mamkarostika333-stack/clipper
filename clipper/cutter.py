@@ -286,7 +286,11 @@ def cut_vertical(
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         err = ""
         if getattr(e, "stderr", None):
-            err = e.stderr.decode("utf-8", "replace").strip()[-200:]
+            lines = [
+                ln for ln in e.stderr.decode("utf-8", "replace").replace("\r", "\n").splitlines()
+                if ln.strip() and "Lsize=" not in ln and not ln.startswith("frame=")
+            ]
+            err = " | ".join(lines)[-300:]
         print(f"      nvenc unavailable ({err or e}), using cpu...", flush=True)
         subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
     return out_path
