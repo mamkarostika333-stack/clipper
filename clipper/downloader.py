@@ -26,11 +26,21 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
         "retries": 3,
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(src, download=True)
-        video_id = info.get("id", "video")
-        title = info.get("title", "video")
-        duration = info.get("duration")
-        path = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+        info = ydl.extract_info(src, download=False)
+    video_id = info.get("id", "video")
+    title = info.get("title", "video")
+    duration = info.get("duration")
+
+    marker = out_dir / "source_id.txt"
+    path = out_dir / "source.mp4"
+    if path.exists() and marker.exists() and marker.read_text(encoding="utf-8").strip() == video_id:
+        print("      source.mp4 already downloaded for this video - reusing")
+    else:
+        for old in out_dir.glob("source.*"):
+            old.unlink()
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.extract_info(src, download=True)
+        marker.write_text(video_id, encoding="utf-8")
 
     if not path.exists():
         candidates = sorted(out_dir.glob("source.*"))
