@@ -204,7 +204,8 @@ def _banner_specs(width: int, height: int, wc_h: int | None):
     if not path:
         return None
     pos = os.environ.get("BANNER_POS", "bottom").strip().lower()
-    bw = int(width * 0.7) // 2 * 2
+    bw_pct = max(10, min(100, float(os.environ.get("BANNER_WIDTH", "60"))))
+    bw = int(width * bw_pct / 100) // 2 * 2
     if pos == "top":
         y = str(wc_h + 40) if wc_h else "60"
     elif pos == "center":
@@ -246,7 +247,11 @@ def cut_vertical(
     banner = _banner_specs(width, height, wc_h if webcam else None)
     if banner:
         bpath, bw, by = banner
-        filters.append(f"[1:v]scale={bw}:-2[bann]")
+        bann = f"[1:v]scale={bw}:-2"
+        key = os.environ.get("BANNER_KEY", "").strip().lower()
+        if key and key != "none":
+            bann += f",colorkey={key}:0.15:0.10"
+        filters.append(bann + "[bann]")
         filters.append(f"[vpre][bann]overlay=(W-w)/2:{by},format=yuv420p")
     else:
         filters.append("[vpre]format=yuv420p")
