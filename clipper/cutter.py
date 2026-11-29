@@ -274,10 +274,16 @@ def cut_vertical(
         "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart",
     ]
+    if banner_is_video:
+        base += ["-shortest"]
     gpu_args = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0"]
     cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     try:
-        subprocess.run(base + gpu_args + [str(out_path)], check=True, capture_output=True)
+        subprocess.run(base + gpu_args + [str(out_path)], check=True, capture_output=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        print("      nvenc timed out, retrying with cpu...", flush=True)
+        subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
     except (subprocess.CalledProcessError, FileNotFoundError):
-        subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True)
+        print("      nvenc unavailable, using cpu...", flush=True)
+        subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
     return out_path

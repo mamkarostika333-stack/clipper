@@ -134,7 +134,11 @@ def run_pipeline(
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(cut_one, i, clip) for i, clip in enumerate(clips, start=1)]
         for fut in as_completed(futures):
-            index, clip, out_file = fut.result()
+            try:
+                index, clip, out_file = fut.result()
+            except Exception as e:
+                print(f"      clip failed: {str(e)[:160]}", flush=True)
+                continue
             results.append({**clip, "file": str(out_file)})
             print(f"      [{index}/{len(clips)}] ok: {out_file.name} [{clip['start']:.0f}s - {clip['end']:.0f}s] {clip['title']}", flush=True)
 

@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-21-cache-guard"
+BUILD = "2026-07-21-banner-shortest"
 
 
 def main() -> None:
