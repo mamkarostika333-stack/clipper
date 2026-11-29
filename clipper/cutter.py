@@ -184,10 +184,13 @@ def _webcam_layout(src_size: tuple[int, int], width: int):
     return cw, ch, cx, cy, wc_h
 
 
+BANNER_VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv", ".gif")
+
+
 def find_banner() -> str | None:
     path = os.environ.get("BANNER", "").strip().strip('"')
     if not path:
-        for cand in ("banner.png", "banner.jpg", "banner.jpeg"):
+        for cand in ("banner.png", "banner.jpg", "banner.jpeg", "banner.mp4", "banner.webm", "banner.gif"):
             if os.path.exists(cand):
                 path = cand
                 break
@@ -247,6 +250,7 @@ def cut_vertical(
         filters.append(f"[vpre][bann]overlay=(W-w)/2:{by},format=yuv420p")
     else:
         filters.append("[vpre]format=yuv420p")
+    banner_is_video = bool(banner and banner[0].lower().endswith(BANNER_VIDEO_EXT))
     if srt_path is not None:
         filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{SUB_STYLE}'"
 
@@ -256,6 +260,8 @@ def cut_vertical(
         "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", src,
     ]
     if banner:
+        if banner_is_video:
+            base += ["-stream_loop", "-1"]
         base += ["-i", banner[0]]
     base += [
         "-filter_complex", ";".join(filters),

@@ -151,6 +151,38 @@ def _ask_proxyapi(prompt: str, transcript: str) -> str:
     return content
 
 
+def _ask_custom(prompt: str, transcript: str) -> str:
+    api_key = os.environ["LLM_API_KEY"]
+    model = os.environ.get("LLM_MODEL", "")
+    base = os.environ["LLM_BASE_URL"].rstrip("/")
+    if not model:
+        raise RuntimeError("LLM_MODEL is not set (e.g. llama-3.3-70b for Cerebras, deepseek/deepseek-chat:free for OpenRouter)")
+    if not base.endswith("/chat/completions"):
+        url = base + "/chat/completions"
+    else:
+        url = base
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": transcript},
+        ],
+        "temperature": 0.3,
+        "max_tokens": 8192,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    data = _post_with_retries(req, "LLM")
+    content = data["choices"][0]["message"]["content"]
+    if not content.strip():
+        raise RuntimeError("LLM returned empty response")
+    return content
+
+
 def _ask_gemini(prompt: str, transcript: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
@@ -368,6 +400,8 @@ def _drop_overlaps(clips: list[dict]) -> list[dict]:
 def _ask_llm(prompt: str, transcript: str) -> str:
     if os.environ.get("PROXYAPI_API_KEY"):
         return _ask_proxyapi(prompt, transcript)
+    if os.environ.get("LLM_BASE_URL") and os.environ.get("LLM_API_KEY"):
+        return _ask_custom(prompt, transcript)
     if os.environ.get("GROQ_API_KEY"):
         return _ask_groq(prompt, transcript)
     if os.environ.get("GEMINI_API_KEY"):

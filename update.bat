@@ -29,7 +29,7 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"banner" clipper\cli.py >NUL 2>&1
+findstr /C:"banner-video" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: highlights.py looks OLD, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/highlights.py
