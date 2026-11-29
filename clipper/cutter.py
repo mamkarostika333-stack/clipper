@@ -87,6 +87,56 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
     return path
 
 
+def detect_webcam(src: str) -> str | None:
+    try:
+        import cv2
+    except ImportError:
+        return None
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
+            capture_output=True, text=True, timeout=30,
+        )
+        duration = float(out.stdout.strip())
+    except Exception:
+        return None
+
+    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    src_w, src_h = _source_size(src)
+    boxes = []
+    for frac in (0.15, 0.3, 0.45, 0.6, 0.75, 0.9):
+        t = duration * frac
+        frame_path = f"_webcam_probe_{int(t)}.jpg"
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-ss", f"{t:.1f}", "-i", src, "-frames:v", "1", frame_path],
+                capture_output=True, timeout=60,
+            )
+            img = cv2.imread(frame_path)
+        finally:
+            if os.path.exists(frame_path):
+                os.unlink(frame_path)
+        if img is None:
+            continue
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
+        if len(faces):
+            boxes.append(max(faces, key=lambda b: b[2] * b[3]))
+
+    if len(boxes) < 3:
+        return None
+    import statistics
+
+    cx = statistics.median(b[0] + b[2] / 2 for b in boxes)
+    cy = statistics.median(b[1] + b[3] / 2 for b in boxes)
+    face_w = statistics.median(b[2] for b in boxes)
+    box_w = face_w / 0.3
+    box_h = box_w * 0.75
+    x = max(0.0, min(src_w - box_w, cx - box_w / 2))
+    y = max(0.0, min(src_h - box_h, cy - box_h / 2))
+    return f"{x / src_w * 100:.0f},{y / src_h * 100:.0f},{box_w / src_w * 100:.0f},{box_h / src_h * 100:.0f}"
+
+
 def _source_size(src: str) -> tuple[int, int]:
     try:
         out = subprocess.run(

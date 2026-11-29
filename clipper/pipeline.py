@@ -1,9 +1,10 @@
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .cutter import build_srt, cut_vertical, _safe_name
+from .cutter import build_srt, cut_vertical, detect_webcam, _safe_name
 from .downloader import download_video, is_url
 from .highlights import find_highlights
 from .transcribe import Segment, transcribe
@@ -43,6 +44,24 @@ def run_pipeline(
         print(f"      download took {_fmt(time.time() - t0)}")
     else:
         cache_file = out_path / "transcript.json"
+
+    webcam = os.environ.get("WEBCAM_CROP", "").strip()
+    if not webcam and os.environ.get("WEBCAM_AUTO", "1") != "0":
+        webcam_cache = out_path / "webcam_crop.txt"
+        if webcam_cache.exists():
+            webcam = webcam_cache.read_text(encoding="utf-8").strip()
+            if webcam:
+                print(f"[0/3] Using cached webcam position ({webcam})")
+        else:
+            print("[0/3] Detecting webcam position (face detection)...")
+            webcam = detect_webcam(src) or ""
+            if webcam:
+                webcam_cache.write_text(webcam, encoding="utf-8")
+                print(f"      webcam found at {webcam} (cached to {webcam_cache.name})")
+            else:
+                print("      webcam not found, clips will use full frame")
+    if webcam:
+        os.environ["WEBCAM_CROP"] = webcam
 
     segments = _load_segments(cache_file)
     if segments:
