@@ -283,7 +283,10 @@ def cut_vertical(
     except subprocess.TimeoutExpired:
         print("      nvenc timed out, retrying with cpu...", flush=True)
         subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        print("      nvenc unavailable, using cpu...", flush=True)
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        err = ""
+        if getattr(e, "stderr", None):
+            err = e.stderr.decode("utf-8", "replace").strip()[-200:]
+        print(f"      nvenc unavailable ({err or e}), using cpu...", flush=True)
         subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
     return out_path
