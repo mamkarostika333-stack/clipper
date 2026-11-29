@@ -18,6 +18,17 @@ set HTTPS_PROXY=http://127.0.0.1:10809
 set ALL_PROXY=
 set NO_PROXY=
 
+echo Checking proxy 127.0.0.1:10809 ...
+if exist ffmpeg\bin\curl.exe (set CURL=ffmpeg\bin\curl.exe) else (set CURL=curl)
+%CURL% -x http://127.0.0.1:10809 -sS -m 6 -o NUL https://api.groq.com/openai/v1/models 2>NUL
+if errorlevel 1 (
+    echo Proxy is down - working WITHOUT proxy, direct connection.
+    set HTTP_PROXY=
+    set HTTPS_PROXY=
+) else (
+    echo Proxy is up.
+)
+
 set PATH=%CD%\.venv\Lib\site-packages\nvidia\cublas\bin;%PATH%
 set PATH=%CD%\.venv\Lib\site-packages\nvidia\cudnn\bin;%PATH%
 set WHISPER_DEVICE=cuda
