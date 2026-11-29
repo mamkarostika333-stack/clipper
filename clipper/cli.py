@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-20-gemini-fallback"
+BUILD = "2026-07-20-proxyapi"
 
 
 def main() -> None:

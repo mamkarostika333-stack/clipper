@@ -15,14 +15,14 @@ for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/
 
 echo.
 echo Verifying...
-findstr /C:"switching to Gemini" clipper\highlights.py >NUL 2>&1
+findstr /C:"ProxyAPI" clipper\highlights.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: highlights.py looks OLD, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/highlights.py
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"gemini-fallback" clipper\cli.py >NUL 2>&1
+findstr /C:"proxyapi" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: highlights.py looks OLD, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/highlights.py

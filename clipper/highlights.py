@@ -125,6 +125,32 @@ def _post_with_retries(req: urllib.request.Request, service: str) -> dict:
             raise RuntimeError(f"{service} request failed after retries: {e}") from e
 
 
+def _ask_proxyapi(prompt: str, transcript: str) -> str:
+    api_key = os.environ["PROXYAPI_API_KEY"]
+    model = os.environ.get("PROXYAPI_MODEL", "gpt-4o-mini")
+    url = "https://api.proxyapi.ru/openai/v1/chat/completions"
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": transcript},
+        ],
+        "temperature": 0.3,
+        "response_format": {"type": "json_object"},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    data = _post_with_retries(req, "ProxyAPI")
+    content = data["choices"][0]["message"]["content"]
+    if not content.strip():
+        raise RuntimeError("ProxyAPI returned empty response")
+    return content
+
+
 def _ask_gemini(prompt: str, transcript: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
@@ -340,6 +366,8 @@ def _drop_overlaps(clips: list[dict]) -> list[dict]:
 
 
 def _ask_llm(prompt: str, transcript: str) -> str:
+    if os.environ.get("PROXYAPI_API_KEY"):
+        return _ask_proxyapi(prompt, transcript)
     if os.environ.get("GROQ_API_KEY"):
         return _ask_groq(prompt, transcript)
     if os.environ.get("GEMINI_API_KEY"):
