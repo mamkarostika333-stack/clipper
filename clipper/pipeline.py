@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .cutter import build_srt, cut_vertical, detect_webcam, _safe_name
+from .cutter import build_srt, cut_vertical, detect_webcam, find_banner, _safe_name
 from .downloader import download_video, is_url
 from .highlights import find_highlights
 from .transcribe import Segment, transcribe
@@ -62,6 +62,10 @@ def run_pipeline(
                 print("      webcam not found, clips will use full frame")
     if webcam:
         os.environ["WEBCAM_CROP"] = webcam
+
+    banner = find_banner()
+    if banner:
+        print(f"[0/3] Banner overlay enabled ({banner})")
 
     segments = _load_segments(cache_file)
     if segments:

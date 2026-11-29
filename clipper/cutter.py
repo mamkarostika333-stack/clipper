@@ -184,6 +184,33 @@ def _webcam_layout(src_size: tuple[int, int], width: int):
     return cw, ch, cx, cy, wc_h
 
 
+def find_banner() -> str | None:
+    path = os.environ.get("BANNER", "").strip().strip('"')
+    if not path:
+        for cand in ("banner.png", "banner.jpg", "banner.jpeg"):
+            if os.path.exists(cand):
+                path = cand
+                break
+    if path and os.path.exists(path):
+        return path
+    return None
+
+
+def _banner_specs(width: int, height: int, wc_h: int | None):
+    path = find_banner()
+    if not path:
+        return None
+    pos = os.environ.get("BANNER_POS", "bottom").strip().lower()
+    bw = int(width * 0.7) // 2 * 2
+    if pos == "top":
+        y = str(wc_h + 40) if wc_h else "60"
+    elif pos == "center":
+        y = "(H-h)/2"
+    else:
+        y = f"H-h-{max(240, int(height * 0.15))}"
+    return path, bw, y
+
+
 def cut_vertical(
     src: str,
     out_path: Path,
@@ -203,7 +230,7 @@ def cut_vertical(
             f"[wc]crop={cw}:{ch}:{cx}:{cy},scale={width}:-2[wcs]",
             f"[fg]scale={width}:-2[fgs]",
             f"[bgb][wcs]overlay=(W-w)/2:0[wtop]",
-            f"[wtop][fgs]overlay=(W-w)/2:{wc_h},format=yuv420p",
+            f"[wtop][fgs]overlay=(W-w)/2:{wc_h}[vpre]",
         ]
     else:
         filters = [
@@ -211,8 +238,15 @@ def cut_vertical(
             f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
             f"crop={width}:{height},gblur=sigma=20[bgb]",
             f"[fg]scale={width}:-2[fgs]",
-            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p",
+            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[vpre]",
         ]
+    banner = _banner_specs(width, height, wc_h if webcam else None)
+    if banner:
+        bpath, bw, by = banner
+        filters.append(f"[1:v]scale={bw}:-2[bann]")
+        filters.append(f"[vpre][bann]overlay=(W-w)/2:{by},format=yuv420p")
+    else:
+        filters.append("[vpre]format=yuv420p")
     if srt_path is not None:
         filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{SUB_STYLE}'"
 
@@ -220,6 +254,10 @@ def cut_vertical(
     base = [
         "ffmpeg", "-y",
         "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", src,
+    ]
+    if banner:
+        base += ["-i", banner[0]]
+    base += [
         "-filter_complex", ";".join(filters),
         "-map", "0:a?",
         "-c:a", "aac", "-b:a", "160k",
