@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-19-groq-adaptive"
+BUILD = "2026-07-20-gemini-fallback"
 
 
 def main() -> None:

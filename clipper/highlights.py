@@ -3,7 +3,7 @@ import os
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .transcribe import Segment
 
@@ -325,6 +325,11 @@ def _split_chunks(segments: list[Segment], chunk_seconds: float) -> list[list[Se
     return chunks
 
 
+def _is_daily_limit(e: Exception) -> bool:
+    text = str(e).lower()
+    return "daily" in text or "tokens per day" in text or "per day" in text
+
+
 def _drop_overlaps(clips: list[dict]) -> list[dict]:
     result: list[dict] = []
     for clip in sorted(clips, key=lambda c: c["start"]):
@@ -368,30 +373,68 @@ def find_highlights(
         transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in segments)
         return _parse_raw(_ask_llm(prompt, transcript), min_len, max_len, max_clips)
 
-    chunks = _split_chunks(segments, chunk_seconds)
     per_chunk = max(2, max_clips // 2)
     parallel = max(1, int(os.environ.get("CHUNK_PARALLEL", "3")))
-    print(f"      long video ({int(total // 60)} min) -> analyzing in {len(chunks)} parts ({parallel} at a time)")
 
-    def analyze_part(task: tuple[int, list[Segment]]) -> list[dict]:
-        i, chunk = task
+    def analyze_part(i: int, chunk: list[Segment], n_parts: int) -> list[dict]:
         t0 = time.time()
-        print(f"      part {i}/{len(chunks)}...", flush=True)
+        print(f"      part {i}/{n_parts}...", flush=True)
         prompt = SYSTEM_PROMPT.format(max_clips=per_chunk, min_len=min_len, max_len=max_len)
         transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in chunk)
         try:
             clips = _parse_raw(_ask_llm(prompt, transcript), min_len, max_len, per_chunk)
         except Exception as e:
+            if _is_daily_limit(e):
+                raise
             print(f"      part {i} failed ({e}), skipping", flush=True)
             return []
-        print(f"      part {i}/{len(chunks)} done in {time.time() - t0:.0f}s", flush=True)
+        print(f"      part {i}/{n_parts} done in {time.time() - t0:.0f}s", flush=True)
         return clips
 
-    candidates: list[dict] = []
-    with ThreadPoolExecutor(max_workers=parallel) as pool:
-        for part_clips in pool.map(analyze_part, enumerate(chunks, start=1)):
-            candidates.extend(part_clips)
-    print(f"      collected {len(candidates)} candidates from {len(chunks)} parts")
+    def run_parts() -> list[dict]:
+        parts = _split_chunks(segments, chunk_seconds)
+        print(f"      long video ({int(total // 60)} min) -> analyzing in {len(parts)} parts ({parallel} at a time)")
+        found: list[dict] = []
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
+            futures = {pool.submit(analyze_part, i, chunk, len(parts)): i for i, chunk in enumerate(parts, start=1)}
+            daily: Exception | None = None
+            for fut in as_completed(futures):
+                try:
+                    found.extend(fut.result())
+                except Exception as e:
+                    if _is_daily_limit(e):
+                        daily = e
+                        break
+                    print(f"      part {futures[fut]} failed ({e}), skipping", flush=True)
+            if daily is not None:
+                for fut in futures:
+                    fut.cancel()
+                raise daily
+        return found
+
+    candidates: list[dict] | None = None
+    for attempt in range(2):
+        try:
+            if total <= chunk_seconds:
+                prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
+                transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in segments)
+                candidates = _parse_raw(_ask_llm(prompt, transcript), min_len, max_len, max_clips)
+            else:
+                candidates = run_parts()
+            break
+        except Exception as e:
+            if attempt or not (_is_daily_limit(e) and os.environ.get("GEMINI_API_KEY")):
+                raise
+            print("      Groq daily limit reached -> switching to Gemini with bigger chunks", flush=True)
+            os.environ.pop("GROQ_API_KEY", None)
+            gemini_chunk = 1200
+            if tokens_per_second > 0:
+                gemini_chunk = min(gemini_chunk, int(100000 / tokens_per_second))
+            chunk_seconds = max(600, gemini_chunk)
+            print(f"      retrying with chunk size {chunk_seconds // 60} min", flush=True)
+
+    assert candidates is not None
+    print(f"      collected {len(candidates)} candidates")
 
     if not candidates:
         raise RuntimeError("LLM returned no candidates for any part")
