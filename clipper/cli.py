@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-21-nvenc-diag2"
+BUILD = "2026-07-21-len-env"
 
 
 def main() -> None:
@@ -22,8 +22,8 @@ def main() -> None:
     parser.add_argument("input", help="Path to source video (mp4/mkv/...)")
     parser.add_argument("-o", "--out", default="output", help="Output directory")
     parser.add_argument("--max-clips", type=int, default=10)
-    parser.add_argument("--min-len", type=int, default=15, help="Minimum clip length, seconds")
-    parser.add_argument("--max-len", type=int, default=60, help="Maximum clip length, seconds")
+    parser.add_argument("--min-len", type=int, default=int(os.environ.get("MIN_LEN", "15")), help="Minimum clip length, seconds")
+    parser.add_argument("--max-len", type=int, default=int(os.environ.get("MAX_LEN", "60")), help="Maximum clip length, seconds")
     parser.add_argument("--whisper-model", default=None, help="Overrides WHISPER_MODEL from .env")
     parser.add_argument("--language", default=None, help="Audio language code, e.g. ru")
     parser.add_argument("--no-subs", action="store_true", help="Do not burn subtitles")
