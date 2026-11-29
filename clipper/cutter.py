@@ -266,7 +266,7 @@ def cut_vertical(
     ]
     if banner:
         if banner_is_video:
-            base += ["-stream_loop", "-1"]
+            base += ["-stream_loop", "-1", "-t", f"{end - start:.2f}"]
         base += ["-i", banner[0]]
     base += [
         "-filter_complex", ";".join(filters),
