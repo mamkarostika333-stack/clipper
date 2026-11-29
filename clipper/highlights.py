@@ -151,10 +151,46 @@ def _ask_proxyapi(prompt: str, transcript: str) -> str:
     return content
 
 
+def _custom_pick_model(base: str, api_key: str) -> str:
+    url = base.rstrip("/") + "/models"
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {api_key}", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return ""
+    ids = [str(m.get("id", "")) for m in data.get("data", [])]
+    if "openrouter" in base:
+        ids = [m for m in ids if m.endswith(":free")]
+
+    def score(mid: str) -> int:
+        low = mid.lower()
+        if any(x in low for x in ("embed", "tts", "rerank", "whisper", "guard", "speech", "image", "vl")):
+            return -1
+        s = 1
+        for name in ("nemotron", "gemma", "deepseek", "qwen", "llama", "mistral", "inkling", "glm"):
+            if name in low:
+                s += 2
+        if "free" in low:
+            s += 1
+        return s
+
+    best = sorted((m for m in ids if score(m) > 0), key=score, reverse=True)
+    return best[0] if best else ""
+
+
 def _ask_custom(prompt: str, transcript: str) -> str:
     api_key = os.environ["LLM_API_KEY"]
-    model = os.environ.get("LLM_MODEL", "")
     base = os.environ["LLM_BASE_URL"].rstrip("/")
+    model = os.environ.get("LLM_MODEL", "").strip()
+    if not model and "openrouter" in base:
+        model = _custom_pick_model(base, api_key)
+        if model:
+            os.environ["LLM_MODEL"] = model
+            print(f"      OpenRouter: picked free model '{model}'", flush=True)
     if not model:
         raise RuntimeError("LLM_MODEL is not set (e.g. llama-3.3-70b for Cerebras, deepseek/deepseek-chat:free for OpenRouter)")
     if not base.endswith("/chat/completions"):
@@ -385,7 +421,7 @@ def _split_chunks(segments: list[Segment], chunk_seconds: float) -> list[list[Se
 
 def _is_daily_limit(e: Exception) -> bool:
     text = str(e).lower()
-    return "daily" in text or "tokens per day" in text or "per day" in text
+    return "daily" in text or "tokens per day" in text or "per day" in text or "per-day" in text
 
 
 def _drop_overlaps(clips: list[dict]) -> list[dict]:
