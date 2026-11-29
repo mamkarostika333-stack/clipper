@@ -231,14 +231,9 @@ def _ask_groq(prompt: str, transcript: str) -> str:
             print("      Groq blocked the request, retrying via curl...", flush=True)
             data = _ask_groq_curl(url, api_key, _groq_body(prompt, transcript))
         elif "413" in msg or "request too large" in msg.lower():
-            model = os.environ.get("GROQ_MODEL", "")
-            smaller = model.replace("120b", "20b").replace("70b", "20b")
-            if smaller != model and smaller:
-                os.environ["GROQ_MODEL"] = smaller
-                print(f"      request too large for TPM limit, switching to '{smaller}'", flush=True)
-                data = _groq_request(url, api_key, _groq_body(prompt, transcript))
-            else:
-                raise
+            print("      request too large, retrying with shorter transcript...", flush=True)
+            body = _groq_body(prompt, transcript[: int(len(transcript) * 0.7)])
+            data = _groq_request(url, api_key, body)
         else:
             raise
     content = data["choices"][0]["message"]["content"]
@@ -362,6 +357,11 @@ def find_highlights(
         return []
     total = segments[-1].end - segments[0].start
     chunk_seconds = int(os.environ.get("CHUNK_MINUTES", "12")) * 60
+    if total > 0:
+        tokens_per_second = sum(len(s.text) for s in segments) / 4.0 / total
+        if tokens_per_second > 0:
+            adaptive = int(6500 / tokens_per_second)
+            chunk_seconds = min(chunk_seconds, adaptive)
 
     if total <= chunk_seconds:
         prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
