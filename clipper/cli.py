@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-21-len-env"
+BUILD = "2026-07-21-webcam-strict"
 
 
 def main() -> None:

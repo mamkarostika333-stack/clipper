@@ -144,6 +144,8 @@ def detect_webcam(src: str) -> str | None:
 
     best = max(clusters.items(), key=cluster_score)
     group = best[1]
+    if len(group) < 2:
+        return None
     cx = statistics.median(b[0] + b[2] / 2 for b in group)
     cy = statistics.median(b[1] + b[3] / 2 for b in group)
     face_w = statistics.median(b[2] for b in group)
