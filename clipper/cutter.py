@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -86,6 +87,36 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
     return path
 
 
+def _source_size(src: str) -> tuple[int, int]:
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0", src],
+            capture_output=True, text=True, timeout=30,
+        )
+        w, h = out.stdout.strip().split(",")[:2]
+        return int(w), int(h)
+    except Exception:
+        return 1920, 1080
+
+
+def _webcam_layout(src_size: tuple[int, int], width: int):
+    spec = os.environ.get("WEBCAM_CROP", "").strip()
+    if not spec:
+        return None
+    try:
+        x, y, w, h = [float(v) for v in spec.split(",")]
+    except ValueError:
+        return None
+    src_w, src_h = src_size
+    cw = max(2, int(src_w * w / 100) // 2 * 2)
+    ch = max(2, int(src_h * h / 100) // 2 * 2)
+    cx = max(0, int(src_w * x / 100) // 2 * 2)
+    cy = max(0, int(src_h * y / 100) // 2 * 2)
+    wc_h = max(2, int(width * ch / cw) // 2 * 2)
+    return cw, ch, cx, cy, wc_h
+
+
 def cut_vertical(
     src: str,
     out_path: Path,
@@ -95,13 +126,26 @@ def cut_vertical(
     width: int = 1080,
     height: int = 1920,
 ) -> Path:
-    filters = [
-        f"[0:v]split=2[bg][fg]",
-        f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},gblur=sigma=20[bgb]",
-        f"[fg]scale={width}:-2[fgs]",
-        f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p",
-    ]
+    webcam = _webcam_layout(_source_size(src), width)
+    if webcam:
+        cw, ch, cx, cy, wc_h = webcam
+        filters = [
+            f"[0:v]split=3[bg][fg][wc]",
+            f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},gblur=sigma=20[bgb]",
+            f"[wc]crop={cw}:{ch}:{cx}:{cy},scale={width}:-2[wcs]",
+            f"[fg]scale={width}:-2[fgs]",
+            f"[bgb][wcs]overlay=(W-w)/2:0[wtop]",
+            f"[wtop][fgs]overlay=(W-w)/2:{wc_h},format=yuv420p",
+        ]
+    else:
+        filters = [
+            f"[0:v]split=2[bg][fg]",
+            f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},gblur=sigma=20[bgb]",
+            f"[fg]scale={width}:-2[fgs]",
+            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p",
+        ]
     if srt_path is not None:
         filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{SUB_STYLE}'"
 
