@@ -480,7 +480,17 @@ def find_highlights(
     if total <= chunk_seconds:
         prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len)
         transcript = "\n".join(f"[{s.start:.1f} - {s.end:.1f}] {s.text}" for s in segments)
-        return _parse_raw(_ask_llm(prompt, transcript), min_len, max_len, max_clips)
+        clips: list[dict] = []
+        for retry in range(2):
+            raw = _ask_llm(prompt, transcript)
+            clips = _parse_raw(raw, min_len, max_len, max_clips)
+            if clips:
+                return clips
+            print(f"      LLM returned 0 clips (reply: {raw[:120]!r}), retrying...", flush=True)
+            prompt = SYSTEM_PROMPT.format(max_clips=max_clips, min_len=min_len, max_len=max_len) + (
+                "\n\nIMPORTANT: You MUST return at least 3 clips. An empty list is not acceptable."
+            )
+        return clips
 
     per_chunk = max(2, max_clips // 2)
     parallel = max(1, int(os.environ.get("CHUNK_PARALLEL", "3")))
