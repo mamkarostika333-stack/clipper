@@ -119,17 +119,34 @@ def detect_webcam(src: str) -> str | None:
         if img is None:
             continue
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        faces = cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
-        if len(faces):
-            boxes.append(max(faces, key=lambda b: b[2] * b[3]))
+        faces = cascade.detectMultiScale(gray, 1.1, 5, minSize=(40, 40))
+        for face in faces:
+            boxes.append(face)
 
     if len(boxes) < 3:
         return None
     import statistics
 
-    cx = statistics.median(b[0] + b[2] / 2 for b in boxes)
-    cy = statistics.median(b[1] + b[3] / 2 for b in boxes)
-    face_w = statistics.median(b[2] for b in boxes)
+    def grid_key(b):
+        gx = int((b[0] + b[2] / 2) / src_w * 20)
+        gy = int((b[1] + b[3] / 2) / src_h * 20)
+        return gx, gy
+
+    clusters: dict[tuple[int, int], list] = {}
+    for b in boxes:
+        clusters.setdefault(grid_key(b), []).append(b)
+
+    def cluster_score(item):
+        key, group = item
+        cy_rel = (statistics.median(b[1] + b[3] / 2 for b in group)) / src_h
+        top_bonus = 0.5 if cy_rel < 0.45 else 0.0
+        return len(group) + top_bonus
+
+    best = max(clusters.items(), key=cluster_score)
+    group = best[1]
+    cx = statistics.median(b[0] + b[2] / 2 for b in group)
+    cy = statistics.median(b[1] + b[3] / 2 for b in group)
+    face_w = statistics.median(b[2] for b in group)
     box_w = face_w / 0.3
     box_h = box_w * 0.75
     x = max(0.0, min(src_w - box_w, cx - box_w / 2))

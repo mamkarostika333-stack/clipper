@@ -358,7 +358,7 @@ def find_highlights(
     total = segments[-1].end - segments[0].start
     chunk_seconds = int(os.environ.get("CHUNK_MINUTES", "12")) * 60
     if total > 0:
-        tokens_per_second = sum(len(s.text) for s in segments) / 4.0 / total
+        tokens_per_second = sum(len(s.text) for s in segments) / 2.0 / total
         if tokens_per_second > 0:
             adaptive = int(6500 / tokens_per_second)
             chunk_seconds = min(chunk_seconds, adaptive)
