@@ -278,7 +278,7 @@ def cut_vertical(
     ]
     if banner_is_video:
         base += ["-shortest"]
-    gpu_args = ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", "23", "-b:v", "0"]
+    gpu_args = ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", "23"]
     cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     try:
         subprocess.run(base + gpu_args + [str(out_path)], check=True, capture_output=True, timeout=600)
