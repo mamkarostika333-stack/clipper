@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-20-banner-tune"
+BUILD = "2026-07-20-failover"
 
 
 def main() -> None:

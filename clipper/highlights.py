@@ -434,20 +434,31 @@ def _drop_overlaps(clips: list[dict]) -> list[dict]:
 
 
 def _ask_llm(prompt: str, transcript: str) -> str:
+    providers = []
     if os.environ.get("PROXYAPI_API_KEY"):
-        return _ask_proxyapi(prompt, transcript)
+        providers.append(("ProxyAPI", _ask_proxyapi))
     if os.environ.get("LLM_BASE_URL") and os.environ.get("LLM_API_KEY"):
-        return _ask_custom(prompt, transcript)
+        providers.append(("LLM", _ask_custom))
     if os.environ.get("GROQ_API_KEY"):
-        return _ask_groq(prompt, transcript)
+        providers.append(("Groq", _ask_groq))
     if os.environ.get("GEMINI_API_KEY"):
-        return _ask_gemini(prompt, transcript)
+        providers.append(("Gemini", _ask_gemini))
     if os.environ.get("MISTRAL_API_KEY"):
-        return _ask_mistral(prompt, transcript)
-    raise RuntimeError(
-        "No API key found: set GROQ_API_KEY (free, from console.groq.com) or "
-        "GEMINI_API_KEY (free, from aistudio.google.com) in .env"
-    )
+        providers.append(("Mistral", _ask_mistral))
+    if not providers:
+        raise RuntimeError(
+            "No API key found: set GROQ_API_KEY (free, from console.groq.com), "
+            "GEMINI_API_KEY (free, from aistudio.google.com) or MISTRAL_API_KEY "
+            "(free, from console.mistral.ai) in .env"
+        )
+    errors: list[str] = []
+    for name, fn in providers:
+        try:
+            return fn(prompt, transcript)
+        except Exception as e:
+            print(f"      {name} failed ({str(e)[:120]}), trying next provider...", flush=True)
+            errors.append(f"{name}: {e}")
+    raise RuntimeError("all LLM providers failed: " + "; ".join(errors)[:500])
 
 
 def find_highlights(
