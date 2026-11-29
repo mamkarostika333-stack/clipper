@@ -278,7 +278,7 @@ def cut_vertical(
     ]
     if banner_is_video:
         base += ["-shortest"]
-    gpu_args = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0"]
+    gpu_args = ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", "23", "-b:v", "0"]
     cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     try:
         subprocess.run(base + gpu_args + [str(out_path)], check=True, capture_output=True, timeout=600)
@@ -292,7 +292,11 @@ def cut_vertical(
                 ln for ln in e.stderr.decode("utf-8", "replace").replace("\r", "\n").splitlines()
                 if ln.strip() and "Lsize=" not in ln and not ln.startswith("frame=")
             ]
-            err = " | ".join(lines)[-300:]
+            key_lines = [
+                ln for ln in lines
+                if any(w in ln.lower() for w in ("nvenc", "driver", "cuda", "nvcuvid"))
+            ]
+            err = " | ".join(key_lines or lines)[-400:]
         print(f"      nvenc unavailable ({err or e}), using cpu...", flush=True)
         subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
     return out_path
