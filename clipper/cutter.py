@@ -280,23 +280,33 @@ def cut_vertical(
         base += ["-shortest"]
     gpu_args = ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", "23"]
     cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
-    try:
-        subprocess.run(base + gpu_args + [str(out_path)], check=True, capture_output=True, timeout=600)
-    except subprocess.TimeoutExpired:
-        print("      nvenc timed out, retrying with cpu...", flush=True)
-        subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
-    except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        err = ""
-        if getattr(e, "stderr", None):
-            lines = [
-                ln for ln in e.stderr.decode("utf-8", "replace").replace("\r", "\n").splitlines()
-                if ln.strip() and "Lsize=" not in ln and not ln.startswith("frame=")
-            ]
-            key_lines = [
-                ln for ln in lines
-                if any(w in ln.lower() for w in ("nvenc", "driver", "cuda", "nvcuvid"))
-            ]
-            err = " | ".join(key_lines or lines)[-400:]
-        print(f"      nvenc unavailable ({err or e}), using cpu...", flush=True)
+    variants = [("full", gpu_args), ("minimal", ["-c:v", "h264_nvenc"])]
+    done = False
+    for label, vargs in variants:
+        try:
+            subprocess.run(base + vargs + [str(out_path)], check=True, capture_output=True, timeout=600)
+            done = True
+            break
+        except subprocess.TimeoutExpired:
+            print("      nvenc timed out, retrying with cpu...", flush=True)
+            subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
+            done = True
+            break
+        except (subprocess.CalledProcessError, FileNotFoundError) as e:
+            err = ""
+            if getattr(e, "stderr", None):
+                raw = e.stderr.decode("utf-8", "replace")
+                try:
+                    (out_path.parent / "ffmpeg_error.txt").write_text(raw, encoding="utf-8")
+                except OSError:
+                    pass
+                lines = [
+                    ln for ln in raw.replace("\r", "\n").splitlines()
+                    if ln.strip() and "Lsize=" not in ln and not ln.startswith("frame=")
+                ]
+                err = " | ".join(lines)[-200:]
+            print(f"      nvenc {label} failed ({err or e}), trying simpler settings...", flush=True)
+    if not done:
+        print("      using cpu...", flush=True)
         subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
     return out_path
