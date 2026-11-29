@@ -10,9 +10,12 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
+BUILD = "2026-07-19-groq-adaptive"
+
 
 def main() -> None:
     load_dotenv()
+    print(f"clipper build: {BUILD}")
     parser = argparse.ArgumentParser(
         description="Cut a video/stream recording into vertical short clips."
     )
