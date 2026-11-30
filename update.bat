@@ -135,13 +135,16 @@ if not errorlevel 1 goto dl_have
 rem method 2b: curl from statically.io CDN mirror (serves .bat too)
 curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.statically.io/gh/%REPO%/main/%REL%" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 3: powershell direct
+rem method 3: GitHub API (no CDN cache - always the latest version)
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ $j=Invoke-RestMethod -Uri 'https://api.github.com/repos/%REPO%/contents/%REL%'; [IO.File]::WriteAllBytes('%DEST%.part',[Convert]::FromBase64String($j.content)); exit 0 }catch{ exit 1 }" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 4: powershell direct (raw)
 powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 4: curl via local proxy
+rem method 5: curl via local proxy
 curl.exe -fsSL --max-time 60 --proxy "http://%PROXY%" -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 5: powershell via local proxy
+rem method 6: powershell via local proxy
 powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60 -Proxy 'http://%PROXY%'; exit 0 }catch{ exit 1 }" 2>NUL
 if not errorlevel 1 goto dl_have
 if %N% lss 2 (
