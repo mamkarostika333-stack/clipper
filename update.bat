@@ -52,10 +52,10 @@ if errorlevel 1 (
 )
 findstr /C:"cache-guard" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: highlights.py looks OLD, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/highlights.py
+    echo WARNING: cli.py looks OLD, download it manually via browser:
+    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
 ) else (
-    echo highlights.py: OK
+    echo cli.py cache-guard: OK
 )
 findstr /C:"BUILD" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
