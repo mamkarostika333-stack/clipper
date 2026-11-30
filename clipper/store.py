@@ -394,7 +394,17 @@ def add_account(platform: str, name: str, category: str = "") -> int | None:
 def delete_account(account_id: int) -> None:
     con = connect()
     try:
+        con.execute("DELETE FROM publications WHERE account_id=?", (account_id,))
         con.execute("DELETE FROM accounts WHERE id=?", (account_id,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def set_account_category(account_id: int, category: str) -> None:
+    con = connect()
+    try:
+        con.execute("UPDATE accounts SET category=? WHERE id=?", (category, account_id))
         con.commit()
     finally:
         con.close()

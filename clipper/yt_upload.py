@@ -56,6 +56,11 @@ def _client_secret_path(account_name: str) -> Path | None:
     return None
 
 
+def token_file(account_name: str) -> Path:
+    """Path of the saved OAuth token for an account (public helper for GUI)."""
+    return _token_path(account_name)
+
+
 def _token_path(account_name: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in account_name)
     return tokens_dir() / f"yt_{safe}.json"

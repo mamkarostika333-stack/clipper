@@ -6,7 +6,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export as export_mod
-from . import library, publish as publish_mod, store
+from . import library, publish as publish_mod, store, yt_upload as yt_mod
 from .worker import SourceWorker
 
 STATUS_RU = {
@@ -127,9 +127,26 @@ class SourceManagerApp(tk.Tk):
         ttk.Button(ptop, text="🔁 Повторить", command=self.retry_pub).pack(side="left", padx=4)
         ttk.Button(ptop, text="🗑 Убрать", command=self.delete_pub).pack(side="left", padx=4)
 
+        atop = ttk.Frame(tab_pub)
+        atop.pack(fill="x", padx=8, pady=(6, 0))
+        ttk.Label(atop, text="Аккаунты:").pack(side="left")
+        ttk.Button(atop, text="🗑 Удалить аккаунт", command=self.delete_account_ui).pack(side="left", padx=8)
+        ttk.Button(atop, text="🏷 Тематика аккаунта", command=self.account_category_ui).pack(side="left")
+        acols = ("aid", "aplatform", "aname", "acat", "atoken")
+        aheads = ("ID", "Платформа", "Название", "Тематика", "Авторизация")
+        self.atree = ttk.Treeview(tab_pub, columns=acols, show="headings", height=3)
+        for c, h in zip(acols, aheads):
+            self.atree.heading(c, text=h)
+        self.atree.column("aid", width=36, anchor="center")
+        self.atree.column("aplatform", width=80)
+        self.atree.column("aname", width=240)
+        self.atree.column("acat", width=170)
+        self.atree.column("atoken", width=160)
+        self.atree.pack(fill="x", padx=8, pady=(2, 2))
+
         pcols = ("id", "clip", "acc", "when", "status", "err")
         pheads = ("ID", "Клип", "Аккаунт", "Дата и время", "Статус", "Ошибка / ссылка")
-        self.ptree = ttk.Treeview(tab_pub, columns=pcols, show="headings", height=9)
+        self.ptree = ttk.Treeview(tab_pub, columns=pcols, show="headings", height=6)
         for c, h in zip(pcols, pheads):
             self.ptree.heading(c, text=h)
         self.ptree.column("id", width=36, anchor="center")
@@ -445,6 +462,50 @@ class SourceManagerApp(tk.Tk):
         self.refresh()
         self.info.config(text=f"Возвращено в очередь: {len(ids)}.")
 
+    def _selected_account_ids(self) -> list[int]:
+        return [self.atree.item(i)["values"][0] for i in self.atree.selection()]
+
+    def delete_account_ui(self):
+        ids = self._selected_account_ids()
+        if not ids:
+            self.info.config(text="Выберите аккаунт в списке выше (Платформа/Название).")
+            return
+        if not messagebox.askyesno(
+            "Удалить аккаунт",
+            "Удалить выбранный аккаунт и все его публикации из очереди?\n"
+            "Видеофайлы на диске останутся.",
+        ):
+            return
+        for aid in ids:
+            store.delete_account(aid)
+        self.refresh()
+        self.info.config(text=f"Удалено аккаунтов: {len(ids)}.")
+
+    def account_category_ui(self):
+        ids = self._selected_account_ids()
+        if len(ids) != 1:
+            self.info.config(text="Выберите ОДИН аккаунт в списке выше.")
+            return
+        acc = next((a for a in store.list_accounts() if a["id"] == ids[0]), None)
+        if not acc:
+            return
+        win = tk.Toplevel(self)
+        win.title("Тематика аккаунта")
+        win.transient(self)
+        win.grab_set()
+        ttk.Label(win, text=f"{acc['platform']} - {acc['name']}").pack(padx=10, pady=(10, 2))
+        cb = ttk.Combobox(win, values=store.DEFAULT_THEMES, state="readonly", width=24)
+        cb.set(acc["category"] or store.DEFAULT_THEMES[0])
+        cb.pack(padx=10, pady=4)
+
+        def ok():
+            store.set_account_category(acc["id"], cb.get())
+            win.destroy()
+            self.refresh()
+            self.info.config(text="Тематика аккаунта обновлена.")
+
+        ttk.Button(win, text="OK", command=ok).pack(pady=(4, 10))
+
     def delete_pub(self):
         ids = self._selected_pub_ids()
         if not ids:
@@ -579,6 +640,16 @@ class SourceManagerApp(tk.Tk):
             self.src_pick.set(current)
         elif options:
             self.src_pick.current(0)
+        # accounts
+        for i in self.atree.get_children():
+            self.atree.delete(i)
+        for a in store.list_accounts():
+            tok = "-"
+            if a["platform"].lower() == "youtube":
+                tok = "да" if yt_mod.token_file(a["name"]).exists() else "нет"
+            self.atree.insert("", "end", values=(
+                a["id"], a["platform"], a["name"], a["category"] or "", tok,
+            ))
         # publications
         for i in self.ptree.get_children():
             self.ptree.delete(i)
