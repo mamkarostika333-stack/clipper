@@ -6,7 +6,7 @@ from pathlib import Path
 from . import library, store
 from .downloader import download_video, is_url
 from .highlights import find_highlights
-from .pipeline import _load_segments, _probe_duration
+from .pipeline import _load_segments, _probe_duration, resolve_webcam
 from .transcribe import Segment, transcribe
 
 
@@ -156,3 +156,113 @@ class SourceWorker:
 
     def cancel(self) -> None:
         self.cancel_event.set()
+
+
+    # ---------- clip generation (stage: fragments -> vertical clips) ----------
+
+    def generate_clips_async(self, source_id: int) -> threading.Thread:
+        t = threading.Thread(target=self.generate_clips, args=(source_id,), daemon=True)
+        t.start()
+        return t
+
+    def generate_clips(self, source_id: int) -> None:
+        import os
+        if not self.busy.acquire(blocking=False):
+            self.on_progress("Уже идёт обработка другого видео — подожди.")
+            return
+        try:
+            self._generate_clips(source_id)
+        except Exception as e:
+            msg = str(e)[:300]
+            store.set_status(source_id, "error", msg)
+            self.on_progress(f"Ошибка нарезки: {msg[:160]}")
+        finally:
+            self.busy.release()
+
+    def _generate_clips(self, source_id: int) -> None:
+        import os
+        import json as _json
+        from .cutter import build_srt, cut_vertical, _safe_name
+        from . import qc
+
+        row = store.get_source(source_id)
+        if not row:
+            self.on_progress("Источник не найден.")
+            return
+        src = row["path"]
+        if not src or not Path(src).exists():
+            store.set_status(source_id, "error", "source file missing")
+            self.on_progress("Файл видео не найден.")
+            return
+        if row["status"] not in ("analyzed", "processed"):
+            self.on_progress("Сначала проанализируй видео (▶ Обработать).")
+            return
+
+        fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+        if not fragments:
+            self.on_progress("Нет фрагментов для нарезки.")
+            return
+
+        out_path = Path("output")
+        video_id = Path(src).stem
+        out_dir = out_path / video_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        cache_file = out_path / f"transcript_{video_id}.json"
+        segments = _load_segments(cache_file, src) or []
+
+        webcam = resolve_webcam(src, video_id, out_path)
+        if webcam:
+            os.environ["WEBCAM_CROP"] = webcam
+
+        min_len = int(os.environ.get("MIN_LEN", "15"))
+        max_len = int(os.environ.get("MAX_LEN", "60"))
+        store.set_status(source_id, "analyzing")
+
+        total, done, failed = len(fragments), 0, 0
+        for idx, f in enumerate(fragments, start=1):
+            if self._cancelled():
+                store.set_status(source_id, "analyzed")
+                self.on_progress("Нарезка остановлена.")
+                return
+            name = _safe_name(f["description"] or f"clip_{f['id']}", idx)
+            clip_path = out_path / video_id / f"{name}.mp4"
+            if clip_path.exists():
+                # file already rendered - register in DB if missing, then skip
+                existing = store.add_clip(
+                    path=str(clip_path), source_id=source_id, fragment_id=f["id"],
+                    category=row["category"] or "",
+                )
+                if existing:
+                    store.set_clip_status(existing, "pending_review")
+                done += 1
+                continue
+            srt = build_srt(segments, f["start"], f["end"], out_path / video_id / f"{name}.srt") if segments else None
+            try:
+                cut_vertical(src, clip_path, f["start"], f["end"], srt)
+            except Exception as e:
+                failed += 1
+                self.on_progress(f"Клип {idx}/{total} не удался: {str(e)[:120]}")
+                continue
+            meta = library.ffprobe_meta(clip_path)
+            ok, reasons = qc.check_clip(clip_path, meta, min_len=min_len, max_len=max_len)
+            cid = store.add_clip(
+                path=str(clip_path), source_id=source_id, fragment_id=f["id"],
+                duration=(meta or {}).get("duration"),
+                width=(meta or {}).get("width"), height=(meta or {}).get("height"),
+                category=row["category"] or "",
+            )
+            if cid:
+                store.set_clip_status(cid, "pending_review" if ok else "needs_fix")
+            done += 1
+            warn = "" if ok else " (QC: " + "; ".join(reasons)[:80] + ")"
+            self.on_progress(f"Клип {idx}/{total} готов{warn}.")
+            if f["status"] == "found":
+                con = store.connect()
+                try:
+                    con.execute("UPDATE fragments SET status='used' WHERE id=?", (f["id"],))
+                    con.commit()
+                finally:
+                    con.close()
+
+        store.set_status(source_id, "processed", "" if not failed else f"{failed} clips failed")
+        self.on_progress(f"Готово: клипов {done}/{total}" + (f", не удалось {failed}." if failed else "."))

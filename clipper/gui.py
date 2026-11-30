@@ -1,8 +1,8 @@
-"""Source Manager GUI (Tkinter): library of sources, statuses, categories."""
-import threading
+"""Source Manager GUI (Tkinter): sources library + clip review/export."""
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+from . import export as export_mod
 from . import library, store
 from .worker import SourceWorker
 
@@ -14,6 +14,14 @@ STATUS_RU = {
     "processed": "Обработано",
     "error": "Ошибка",
     "archived": "Архивировано",
+}
+
+CLIP_STATUS_RU = {
+    "created": "Создан",
+    "pending_review": "Ожидает проверки",
+    "approved": "Одобрен",
+    "needs_fix": "Требует исправлений",
+    "rejected": "Отклонён",
 }
 
 
@@ -28,23 +36,30 @@ class SourceManagerApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Source Manager 1.0")
-        self.geometry("1050x520")
+        self.geometry("1080x560")
         store.connect().close()
 
-        top = ttk.Frame(self)
-        top.pack(fill="x", padx=8, pady=6)
+        self.info = ttk.Label(self, text="", padding=(8, 4))
+        self.info.pack(side="bottom", fill="x")
 
+        nb = ttk.Notebook(self)
+        nb.pack(fill="both", expand=True)
+        tab_src = ttk.Frame(nb)
+        tab_clips = ttk.Frame(nb)
+        nb.add(tab_src, text="Исходные видео")
+        nb.add(tab_clips, text="Ролики")
+
+        # ---------- tab: sources ----------
+        top = ttk.Frame(tab_src)
+        top.pack(fill="x", padx=8, pady=6)
         ttk.Button(top, text="Добавить файл(ы)", command=self.add_files).pack(side="left")
         ttk.Button(top, text="Добавить ссылку", command=self.add_url).pack(side="left", padx=4)
         ttk.Button(top, text="Удалить", command=self.delete_selected).pack(side="left")
 
         ttk.Label(top, text="Тематика:").pack(side="left", padx=(16, 2))
-        self.category = ttk.Combobox(
-            top, values=store.DEFAULT_THEMES, width=18, state="readonly"
-        )
+        self.category = ttk.Combobox(top, values=store.DEFAULT_THEMES, width=18, state="readonly")
         self.category.current(0)
         self.category.pack(side="left")
-
         ttk.Button(top, text="Назначить выбранным", command=self.assign_category).pack(side="left", padx=4)
         ttk.Button(top, text="Права подтверждены", command=self.confirm_rights).pack(side="left")
 
@@ -55,50 +70,57 @@ class SourceManagerApp(tk.Tk):
 
         cols = ("id", "name", "dur", "res", "fps", "cat", "rights", "status")
         heads = ("ID", "Файл / ссылка", "Длит.", "Разрешение", "FPS", "Тематика", "Права", "Статус")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings")
+        self.tree = ttk.Treeview(tab_src, columns=cols, show="headings")
         for c, h in zip(cols, heads):
             self.tree.heading(c, text=h)
         self.tree.column("id", width=36, anchor="center")
-        self.tree.column("name", width=330)
+        self.tree.column("name", width=340)
         self.tree.column("dur", width=60, anchor="center")
         self.tree.column("res", width=100, anchor="center")
         self.tree.column("fps", width=50, anchor="center")
         self.tree.column("cat", width=130)
         self.tree.column("rights", width=70, anchor="center")
-        self.tree.column("status", width=140)
+        self.tree.column("status", width=200)
         self.tree.pack(fill="both", expand=True, padx=8, pady=(4, 2))
 
-        self.info = ttk.Label(self, text="")
-        self.info.pack(fill="x", padx=8, pady=(0, 6))
+        # ---------- tab: clips ----------
+        ctop = ttk.Frame(tab_clips)
+        ctop.pack(fill="x", padx=8, pady=6)
+        ttk.Label(ctop, text="Источник:").pack(side="left")
+        self.src_pick = ttk.Combobox(ctop, width=50, state="readonly")
+        self.src_pick.pack(side="left", padx=4)
+        ttk.Button(ctop, text="✂ Создать клипы", command=self.generate_selected).pack(side="left", padx=4)
+
+        ttk.Button(ctop, text="Одобрить", command=lambda: self.set_clip_status_ui("approved")).pack(side="left", padx=(20, 0))
+        ttk.Button(ctop, text="Отклонить", command=lambda: self.set_clip_status_ui("rejected")).pack(side="left", padx=4)
+        ttk.Button(ctop, text="Выгрузить одобренные → publish", command=self.export_approved).pack(side="left", padx=(20, 0))
+
+        ccols = ("id", "file", "dur", "res", "cat", "status")
+        cheads = ("ID", "Файл", "Длит.", "Разрешение", "Тематика", "Статус")
+        self.ctree = ttk.Treeview(tab_clips, columns=ccols, show="headings")
+        for c, h in zip(ccols, cheads):
+            self.ctree.heading(c, text=h)
+        self.ctree.column("id", width=36, anchor="center")
+        self.ctree.column("file", width=460)
+        self.ctree.column("dur", width=60, anchor="center")
+        self.ctree.column("res", width=100, anchor="center")
+        self.ctree.column("cat", width=150)
+        self.ctree.column("status", width=180)
+        self.ctree.pack(fill="both", expand=True, padx=8, pady=(4, 2))
+
         self.worker = SourceWorker(on_progress=self._progress)
         self.refresh()
 
-    # ---------- actions ----------
+    # ---------- helpers ----------
 
     def _selected_ids(self) -> list[int]:
         return [self.tree.item(i)["values"][0] for i in self.tree.selection()]
 
-    def _apply_category(self):
-        cat = self.category.get()
-        return cat
+    def _selected_clip_ids(self) -> list[int]:
+        return [self.ctree.item(i)["values"][0] for i in self.ctree.selection()]
 
     def _progress(self, msg: str):
         self.after(0, lambda: self.info.config(text=msg))
-
-    def process_selected(self):
-        ids = self._selected_ids()
-        if not ids:
-            self.info.config(text="Выберите источник в таблице.")
-            return
-        self.worker.cancel_event.clear()
-        self.process_btn.config(state="disabled")
-        self.cancel_btn.config(state="normal")
-        self.worker.start(ids[0])
-        self._watch()
-
-    def cancel_processing(self):
-        self.worker.cancel()
-        self.info.config(text="Останавливаю после текущего этапа...")
 
     def _watch(self):
         if self.worker.busy.locked():
@@ -108,6 +130,8 @@ class SourceManagerApp(tk.Tk):
             self.cancel_btn.config(state="disabled")
             self.refresh()
 
+    # ---------- sources actions ----------
+
     def add_files(self):
         paths = filedialog.askopenfilenames(
             title="Выберите видео",
@@ -115,7 +139,7 @@ class SourceManagerApp(tk.Tk):
         )
         for p in paths:
             try:
-                library.add_file(p, category=self._apply_category())
+                library.add_file(p, category=self.category.get())
             except Exception as e:
                 messagebox.showerror("Ошибка", f"{p}: {e}")
         self.refresh()
@@ -125,19 +149,18 @@ class SourceManagerApp(tk.Tk):
         if not url:
             return
         try:
-            library.add_url(url.strip(), category=self._apply_category())
+            library.add_url(url.strip(), category=self.category.get())
         except Exception as e:
             messagebox.showerror("Ошибка", str(e))
         self.refresh()
 
     def assign_category(self):
-        cat = self._apply_category()
         ids = self._selected_ids()
         if not ids:
             self.info.config(text="Выберите строки в таблице.")
             return
         for sid in ids:
-            store.set_category(sid, cat)
+            store.set_category(sid, self.category.get())
         self.refresh()
 
     def confirm_rights(self):
@@ -166,30 +189,99 @@ class SourceManagerApp(tk.Tk):
             store.delete_source(sid)
         self.refresh()
 
+    def process_selected(self):
+        ids = self._selected_ids()
+        if not ids:
+            self.info.config(text="Выберите источник в таблице.")
+            return
+        self.worker.cancel_event.clear()
+        self.process_btn.config(state="disabled")
+        self.cancel_btn.config(state="normal")
+        self.worker.start(ids[0])
+        self._watch()
+
+    def cancel_processing(self):
+        self.worker.cancel()
+        self.info.config(text="Останавливаю после текущего этапа...")
+
+    # ---------- clips actions ----------
+
+    def generate_selected(self):
+        val = self.src_pick.get()
+        if not val:
+            self.info.config(text="Выберите источник в списке (вкладка Ролики).")
+            return
+        sid = int(val.split(" | ")[0])
+        self.worker.cancel_event.clear()
+        self.process_btn.config(state="disabled")
+        self.cancel_btn.config(state="normal")
+        self.worker.generate_clips_async(sid)
+        self._watch()
+
+    def set_clip_status_ui(self, status: str):
+        ids = self._selected_clip_ids()
+        if not ids:
+            self.info.config(text="Выберите клипы в таблице.")
+            return
+        for cid in ids:
+            store.set_clip_status(cid, status)
+        self.refresh()
+
+    def export_approved(self):
+        exported, skipped = export_mod.export_approved()
+        msg = f"Выгружено роликов: {len(exported)} в папку publish\\"
+        if skipped:
+            msg += "\nПропущены:\n" + "\n".join(skipped[:5])
+        self.info.config(text=msg)
+        if exported:
+            messagebox.showinfo("Выгрузка", msg)
+
     # ---------- view ----------
 
     def refresh(self):
+        # sources
         for i in self.tree.get_children():
             self.tree.delete(i)
         rows = store.list_sources()
         for r in rows:
             name = r["path"] or r["url"] or ""
-            if r["title"]:
+            if r["title"] and r["title"] != r["url"]:
                 name = f"{r['title']}  ({name})"
             self.tree.insert("", "end", values=(
-                r["id"],
-                name,
-                _fmt_dur(r["duration"]),
-                f"{r['width'] or '?'}x{r['height'] or '?'}",
-                r["fps"] or "-",
+                r["id"], name, _fmt_dur(r["duration"]),
+                f"{r['width'] or '?'}x{r['height'] or '?'}", r["fps"] or "-",
                 r["category"] or "",
                 "да" if r["rights_confirmed"] else "нет",
-                (STATUS_RU.get(r["status"], r["status"]) + (": " + r["error"][:60] if r["error"] else "")),
+                STATUS_RU.get(r["status"], r["status"]) + (f": {r['error'][:60]}" if r["error"] else ""),
             ))
+        # clips
+        for i in self.ctree.get_children():
+            self.ctree.delete(i)
+        for r in store.list_clips():
+            p = r["path"]
+            self.ctree.insert("", "end", values=(
+                r["id"], p, _fmt_dur(r["duration"]),
+                f"{r['width'] or '?'}x{r['height'] or '?'}",
+                r["category"] or "",
+                CLIP_STATUS_RU.get(r["status"], r["status"]),
+            ))
+        # source picker (analyzed/processed only)
+        current = self.src_pick.get()
+        options = [
+            f"{r['id']} | {(r['title'] or r['url'] or r['path'])[:60]}"
+            for r in rows if r["status"] in ("analyzed", "processed")
+        ]
+        self.src_pick["values"] = options
+        if current in options:
+            self.src_pick.set(current)
+        elif options:
+            self.src_pick.current(0)
+        # stats line
         st = store.stats()
         self.info.config(
             text=f"Исходников: {st['sources_total']} | проанализировано: {st['sources_analyzed']} | "
-                 f"фрагментов: {st['fragments_total']} | роликов: {st['clips_total']} | одобрено: {st['clips_approved']}"
+                 f"фрагментов: {st['fragments_total']} | роликов: {st['clips_total']} | "
+                 f"одобрено: {st['clips_approved']} | отклонено: {st['clips_rejected']}"
         )
 
 

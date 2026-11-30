@@ -51,6 +51,27 @@ def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | 
     return segments
 
 
+def resolve_webcam(src: str, video_id: str, out_path: Path) -> str:
+    """WEBCAM_CROP from env, or auto-detect with per-video cache. Returns 'x,y,w,h' or ''."""
+    webcam = os.environ.get("WEBCAM_CROP", "").strip()
+    if webcam or os.environ.get("WEBCAM_AUTO", "1") == "0":
+        return webcam
+    webcam_cache = out_path / f"webcam_crop_{video_id}.txt"
+    if webcam_cache.exists():
+        webcam = webcam_cache.read_text(encoding="utf-8").strip()
+        if webcam:
+            print(f"[0/3] Using cached webcam position ({webcam})")
+        return webcam
+    print("[0/3] Detecting webcam position (face detection)...")
+    webcam = detect_webcam(src) or ""
+    if webcam:
+        webcam_cache.write_text(webcam, encoding="utf-8")
+        print(f"      webcam found at {webcam} (cached to {webcam_cache.name})")
+    else:
+        print("      webcam not found, clips will use full frame")
+    return webcam
+
+
 def run_pipeline(
     src: str,
     out_dir: str = "output",
@@ -75,21 +96,7 @@ def run_pipeline(
         cache_file = out_path / "transcript.json"
         video_id = Path(src).stem
 
-    webcam = os.environ.get("WEBCAM_CROP", "").strip()
-    if not webcam and os.environ.get("WEBCAM_AUTO", "1") != "0":
-        webcam_cache = out_path / f"webcam_crop_{video_id}.txt"
-        if webcam_cache.exists():
-            webcam = webcam_cache.read_text(encoding="utf-8").strip()
-            if webcam:
-                print(f"[0/3] Using cached webcam position ({webcam})")
-        else:
-            print("[0/3] Detecting webcam position (face detection)...")
-            webcam = detect_webcam(src) or ""
-            if webcam:
-                webcam_cache.write_text(webcam, encoding="utf-8")
-                print(f"      webcam found at {webcam} (cached to {webcam_cache.name})")
-            else:
-                print("      webcam not found, clips will use full frame")
+    webcam = resolve_webcam(src, video_id, out_path)
     if webcam:
         os.environ["WEBCAM_CROP"] = webcam
 
