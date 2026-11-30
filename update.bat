@@ -50,12 +50,12 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm6" clipper\cli.py >NUL 2>&1
+findstr /C:"sm7" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm6, download it manually via browser:
+    echo WARNING: cli.py is older than sm7, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
 ) else (
-    echo cli.py build sm6: OK
+    echo cli.py build sm7: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (

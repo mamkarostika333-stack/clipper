@@ -206,6 +206,26 @@ def add_fragment(source_id: int, **f) -> int:
         con.close()
 
 
+def fragment_overlaps(source_id: int, start: float, end: float, thresh: float = 0.5) -> bool:
+    """True if an existing fragment overlaps this one by more than thresh of the shorter."""
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT start, end FROM fragments WHERE source_id=?", (source_id,)
+        ).fetchall()
+    finally:
+        con.close()
+    for r in rows:
+        s, e = r["start"] or 0.0, r["end"] or 0.0
+        overlap = min(e, end) - max(s, start)
+        if overlap <= 0:
+            continue
+        shorter = min(e - s, end - start)
+        if shorter > 0 and overlap / shorter > thresh:
+            return True
+    return False
+
+
 def list_fragments(source_id: int | None = None) -> list[dict]:
     con = connect()
     try:

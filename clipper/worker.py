@@ -133,11 +133,8 @@ class SourceWorker:
         # ---- stage 3: save fragments ----
         con_count = 0
         for c in clips:
-            existing = [
-                f for f in store.list_fragments(source_id)
-                if abs((f["start"] or 0) - c["start"]) < 1.0
-            ]
-            if existing:
+            # skip near-duplicates from repeated analyses (LLM shifts starts a bit)
+            if store.fragment_overlaps(source_id, c["start"], c["end"]):
                 continue
             store.add_fragment(
                 source_id,
