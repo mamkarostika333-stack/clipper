@@ -94,6 +94,7 @@ class SourceManagerApp(tk.Tk):
         ttk.Button(ctop, text="Одобрить", command=lambda: self.set_clip_status_ui("approved")).pack(side="left", padx=(20, 0))
         ttk.Button(ctop, text="Отклонить", command=lambda: self.set_clip_status_ui("rejected")).pack(side="left", padx=4)
         ttk.Button(ctop, text="Выгрузить одобренные → publish", command=self.export_approved).pack(side="left", padx=(20, 0))
+        ttk.Button(ctop, text="🗑 Удалить из списка", command=self.delete_clips).pack(side="left", padx=4)
 
         ccols = ("id", "file", "dur", "res", "cat", "status")
         cheads = ("ID", "Файл", "Длит.", "Разрешение", "Тематика", "Статус")
@@ -225,6 +226,17 @@ class SourceManagerApp(tk.Tk):
             return
         for cid in ids:
             store.set_clip_status(cid, status)
+        self.refresh()
+
+    def delete_clips(self):
+        ids = self._selected_clip_ids()
+        if not ids:
+            self.info.config(text="Выберите клипы в таблице (Ctrl+клик — несколько).")
+            return
+        if not messagebox.askyesno("Удалить", f"Убрать из списка клипов: {len(ids)}?\n(файлы на диске останутся)"):
+            return
+        for cid in ids:
+            store.delete_clip(cid)
         self.refresh()
 
     def export_approved(self):

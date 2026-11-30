@@ -268,6 +268,15 @@ def list_clips(status: str | None = None) -> list[dict]:
         con.close()
 
 
+def delete_clip(clip_id: int) -> None:
+    con = connect()
+    try:
+        con.execute("DELETE FROM clips WHERE id=?", (clip_id,))
+        con.commit()
+    finally:
+        con.close()
+
+
 def set_clip_status(clip_id: int, status: str) -> None:
     if status not in CLIP_STATUSES:
         raise ValueError(f"unknown clip status: {status}")
