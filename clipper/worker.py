@@ -30,8 +30,11 @@ class SourceWorker:
         try:
             self._process(source_id)
         except Exception as e:
-            store.set_status(source_id, "error", str(e)[:300])
-            self.on_progress(f"Ошибка: {str(e)[:160]}")
+            msg = str(e)[:300]
+            if "getaddrinfo" in msg:
+                msg = "YouTube недоступен — включи v2rayN (VPN) и попробуй снова: " + msg
+            store.set_status(source_id, "error", msg)
+            self.on_progress(f"Ошибка: {msg[:160]}")
         finally:
             self.busy.release()
 
