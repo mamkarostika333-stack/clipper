@@ -139,7 +139,7 @@ def upload_one(pub_id: int, progress_cb=None) -> None:
             vid = yt_upload.upload_video(
                 acc["name"], file_path,
                 title=clip_title(clip),
-                description=clip_description(clip),
+                description=(clip_description(clip) + "\n#Shorts").strip(),
                 tags=clip_tags(clip),
                 publish_at=None if past else (sched or None),
                 privacy="public" if past else "private",
