@@ -457,7 +457,7 @@ class SourceManagerApp(tk.Tk):
     def _auto_publish_run(self):
         with self._pub_lock:
             try:
-                log = publish_mod.publish_due()
+                log = publish_mod.publish_due(progress_cb=self._pub_progress)
             except Exception as e:
                 log = [f"ошибка: {str(e)[:100]}"]
         if log:
@@ -465,6 +465,9 @@ class SourceManagerApp(tk.Tk):
                 self.info.config(text=" | ".join(log))
                 self.refresh()
             self.after(0, show)
+
+    def _pub_progress(self, pct: int):
+        self.after(0, lambda: self.info.config(text=f"Загрузка на YouTube: {pct}%"))
 
     def retry_pub(self):
         ids = self._selected_pub_ids()
