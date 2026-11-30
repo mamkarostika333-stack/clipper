@@ -18,14 +18,24 @@ def _fmt(seconds: float) -> str:
 def transcribe(path: str, model_size: str = "small", language: str | None = None) -> list[Segment]:
     from faster_whisper import WhisperModel
 
-    device = os.environ.get("WHISPER_DEVICE", "cpu")
+    device = os.environ.get("WHISPER_DEVICE", "cuda")  # prefer GPU, fall back to CPU
     if device != "cpu":
         compute = os.environ.get("WHISPER_COMPUTE", "int8_float16")
     else:
         compute = os.environ.get("WHISPER_COMPUTE", "int8")
     beam_size = int(os.environ.get("BEAM_SIZE", "1"))
-    print(f"      loading whisper model '{model_size}' on {device}...")
-    model = WhisperModel(model_size, device=device, compute_type=compute)
+    model = None
+    if device != "cpu":
+        try:
+            print(f"      loading whisper model '{model_size}' on {device} ({compute})...")
+            model = WhisperModel(model_size, device=device, compute_type=compute)
+        except Exception as e:
+            print(f"      GPU failed ({str(e)[:100]}) - falling back to CPU...", flush=True)
+            device = "cpu"
+            compute = os.environ.get("WHISPER_COMPUTE", "int8")
+    if model is None:
+        print(f"      loading whisper model '{model_size}' on {device} ({compute})...")
+        model = WhisperModel(model_size, device=device, compute_type=compute)
     segments_iter, info = model.transcribe(
         path,
         language=language,
