@@ -5,33 +5,18 @@ echo  Clipper updater
 echo ============================================
 
 echo Updating updater itself...
-powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/update.bat' -OutFile 'update.bat.new'"
+call :dl update.bat
+if exist update.bat.new del update.bat.new
+fc /b update.bat "%~f0" >NUL 2>&1
 if errorlevel 1 (
-    echo   failed, trying via proxy...
-    powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/update.bat' -OutFile 'update.bat.new' -Proxy 'http://127.0.0.1:10809'"
+    echo   updater updated. Restarting with new version...
+    call update.bat
+    exit /b 0
 )
-if exist update.bat.new (
-    fc /b update.bat update.bat.new >NUL 2>&1
-    if errorlevel 1 (
-        copy /y update.bat.new update.bat >NUL
-        del update.bat.new
-        echo   updater updated. Restarting with new version...
-        call update.bat
-        exit /b 0
-    )
-    del update.bat.new
-    echo   updater already up to date.
-) else (
-    echo   updater update failed, continuing with current version.
-)
+echo   updater already up to date.
 
 for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py run.bat manager.bat) do (
-    echo Updating %%F ...
-    powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%%F' -OutFile '%%F'"
-    if errorlevel 1 (
-        echo   failed, trying without proxy...
-        powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%%F' -OutFile '%%F' -Proxy 'http://127.0.0.1:10809'"
-    )
+    call :dl %%F
 )
 
 echo.
@@ -88,3 +73,26 @@ if errorlevel 1 (
 echo.
 echo Update finished.
 pause
+exit /b 0
+
+:dl
+rem %1 = relative path on github
+set "REL=%~1"
+set /a N=0
+:dl_try
+set /a N+=1
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%REL%' -TimeoutSec 40; exit 0 }catch{ exit 1 }"
+if errorlevel 1 (
+    echo   direct failed, trying via proxy...
+    powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%REL%' -TimeoutSec 40 -Proxy 'http://127.0.0.1:10809'; exit 0 }catch{ exit 1 }"
+)
+if not exist "%REL%" if %N% lss 3 (
+    echo   retry %N%/3 for %REL% ...
+    goto dl_try
+)
+if exist "%REL%" (
+    echo   %REL%: downloaded
+) else (
+    echo   *** FAILED: %REL% - download manually: https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%
+)
+goto :eof
