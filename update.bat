@@ -57,12 +57,12 @@ if errorlevel 1 (
 ) else (
     echo cli.py cache-guard: OK
 )
-findstr /C:"BUILD" clipper\cli.py >NUL 2>&1
+findstr /C:"sm4" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py looks OLD, download it manually via browser:
+    echo WARNING: cli.py is older than sm4, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
 ) else (
-    echo cli.py: OK
+    echo cli.py build sm4: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (
