@@ -128,13 +128,21 @@ def upload_one(pub_id: int, progress_cb=None) -> None:
     if acc["platform"].lower() == "youtube":
         from . import yt_upload
         store.set_pub_status(pub_id, "uploading")
+        sched = pub.get("scheduled_at") or ""
+        past = False
+        if sched:
+            try:
+                past = datetime.strptime(sched, "%Y-%m-%d %H:%M") <= datetime.now()
+            except ValueError:
+                past = False
         try:
             vid = yt_upload.upload_video(
                 acc["name"], file_path,
                 title=clip_title(clip),
                 description=clip_description(clip),
                 tags=clip_tags(clip),
-                publish_at=pub.get("scheduled_at") or None,
+                publish_at=None if past else (sched or None),
+                privacy="public" if past else "private",
                 progress_cb=progress_cb,
             )
             store.set_pub_status(pub_id, "published", remote_id=vid)

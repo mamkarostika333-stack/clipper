@@ -173,6 +173,8 @@ class SourceManagerApp(tk.Tk):
         ttk.Button(cnav, text="→", width=3, command=lambda: self._cal_shift(1)).pack(side="left")
 
         self.worker = SourceWorker(on_progress=self._progress)
+        self._pub_lock = threading.Lock()
+        self.after(60000, self._auto_publish_tick)
         self.refresh()
 
     # ---------- helpers ----------
@@ -446,11 +448,23 @@ class SourceManagerApp(tk.Tk):
 
     def publish_due_ui(self):
         self.info.config(text="Публикую запланированные (YouTube)...")
-        def do():
-            log = publish_mod.publish_due()
-            self.after(0, lambda: self.info.config(text=" | ".join(log) if log else "Ничего к публикации (время ещё не пришло)."))
-            self.after(0, self.refresh)
-        threading.Thread(target=do, daemon=True).start()
+        threading.Thread(target=self._auto_publish_run, daemon=True).start()
+
+    def _auto_publish_tick(self):
+        threading.Thread(target=self._auto_publish_run, daemon=True).start()
+        self.after(60000, self._auto_publish_tick)
+
+    def _auto_publish_run(self):
+        with self._pub_lock:
+            try:
+                log = publish_mod.publish_due()
+            except Exception as e:
+                log = [f"ошибка: {str(e)[:100]}"]
+        if log:
+            def show():
+                self.info.config(text=" | ".join(log))
+                self.refresh()
+            self.after(0, show)
 
     def retry_pub(self):
         ids = self._selected_pub_ids()
