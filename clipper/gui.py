@@ -93,6 +93,7 @@ class SourceManagerApp(tk.Tk):
 
         ttk.Button(ctop, text="Одобрить", command=lambda: self.set_clip_status_ui("approved")).pack(side="left", padx=(20, 0))
         ttk.Button(ctop, text="Отклонить", command=lambda: self.set_clip_status_ui("rejected")).pack(side="left", padx=4)
+        ttk.Button(ctop, text="📋 Описание", command=self.show_caption).pack(side="left", padx=4)
         ttk.Button(ctop, text="Выгрузить одобренные → publish", command=self.export_approved).pack(side="left", padx=(20, 0))
         ttk.Button(ctop, text="🗑 Удалить из списка", command=self.delete_clips).pack(side="left", padx=4)
 
@@ -238,6 +239,44 @@ class SourceManagerApp(tk.Tk):
         for cid in ids:
             store.delete_clip(cid)
         self.refresh()
+
+    def show_caption(self):
+        ids = self._selected_clip_ids()
+        if len(ids) != 1:
+            self.info.config(text="Выберите ОДИН клип в таблице.")
+            return
+        clip = store.get_clip(ids[0])
+        if not clip:
+            self.info.config(text="Клип не найден.")
+            return
+        caption = (clip.get("caption") or "").strip()
+        hashtags = (clip.get("hashtags") or "").strip()
+        if not caption and not hashtags:
+            frag = store.get_fragment(clip["fragment_id"]) if clip.get("fragment_id") else None
+            if frag:
+                caption = caption or (frag.get("caption") or "").strip()
+                hashtags = hashtags or (frag.get("hashtags") or "").strip()
+        if not caption and not hashtags:
+            messagebox.showinfo(
+                "Описание",
+                "Для этого клипа ещё нет описания и хештегов.\n\n"
+                "Они создаются ИИ при анализе видео. Нажмите «Обработать» "
+                "для этого источника заново (кэш транскрипта сохранится, LLM-анализ перезапустится).",
+            )
+            return
+        win = tk.Toplevel(self)
+        win.title("Описание и хештеги")
+        win.geometry("520x300")
+        txt = tk.Text(win, wrap="word", font=("Segoe UI", 11))
+        txt.pack(fill="both", expand=True, padx=8, pady=8)
+        txt.insert("1.0", (caption + ("\n\n" + hashtags if hashtags else "")).strip())
+
+        def copy():
+            self.clipboard_clear()
+            self.clipboard_append(txt.get("1.0", "end").strip())
+            self.info.config(text="Описание и хештеги скопированы в буфер обмена.")
+
+        ttk.Button(win, text="📋 Копировать всё", command=copy).pack(pady=(0, 8))
 
     def export_approved(self):
         exported, skipped = export_mod.export_approved()

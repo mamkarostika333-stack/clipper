@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -21,8 +22,10 @@ Quality bar (very important):
 - The first 3 seconds must hook the viewer.
 - Mentally rate each candidate 1-10 for entertainment value; only include moments you would rate 8 or higher.
 - If there are fewer good moments than {max_clips}, return fewer clips. Quality over quantity - a boring clip is worse than a missing one.
+- For each clip also write "caption": a short unique post description (1-2 sentences) in the SAME language as the speech. It must match what actually happens in the clip, complement it, grab attention and naturally invite engagement (a question, a reaction request). No clickbait lies, no generic template phrases like "you won't believe".
+- For each clip also write "tags": 3 to 6 topical hashtags that match the content of THIS clip (game name, topic names, what is discussed). Never add random popular tags that have nothing to do with the moment.
 Respond ONLY with JSON in this exact schema:
-{{"clips": [{{"title": "short catchy title", "start": <float seconds>, "end": <float seconds>, "score": <int 1-10>, "reason": "why this moment works"}}]}}"""
+{{"clips": [{{"title": "short catchy title", "start": <float seconds>, "end": <float seconds>, "score": <int 1-10>, "reason": "why this moment works", "caption": "post description", "tags": ["#tag1", "#tag2"]}}]}}"""
 
 PICK_PROMPT = """You are given candidate highlight moments (as JSON) found by a first pass over a long stream transcript, each with start/end in seconds, a title, a score and a reason.
 Select up to {max_clips} the very best distinct moments for short vertical clips (TikTok/Shorts/Reels).
@@ -32,8 +35,9 @@ Rules:
 - Rank by the score and how entertaining the reason sounds; strongly prefer moments a viewer with zero context would enjoy.
 - It is better to return fewer clips than to include boring ones.
 - Keep the original start/end values (you may trim them slightly to fit {min_len}-{max_len} seconds).
+- For each chosen clip write "caption" (short unique post description in the same language as the speech, based on what happens in the clip, with a natural call to engage) and "tags" (3-6 topical hashtags specific to this clip, no random trending tags).
 Respond ONLY with JSON in the same schema:
-{{"clips": [{{"title": "...", "start": <float>, "end": <float>, "score": <int 1-10>, "reason": "..."}}]}}"""
+{{"clips": [{{"title": "...", "start": <float>, "end": <float>, "score": <int 1-10>, "reason": "...", "caption": "post description", "tags": ["#tag1", "#tag2"]}}]}}"""
 
 
 def _parse_raw(raw: str, min_len: int, max_len: int, max_clips: int = 6) -> list[dict]:
@@ -67,7 +71,17 @@ def _clamp(clips: list[dict], min_len: int, max_len: int) -> list[dict]:
             "start": round(start, 2),
             "end": round(end, 2),
             "reason": str(clip.get("reason", "")).strip(),
+            "caption": str(clip.get("caption", "")).strip()[:220],
         }
+        tags: list[str] = []
+        raw_tags = clip.get("tags") or []
+        if isinstance(raw_tags, str):
+            raw_tags = raw_tags.replace(",", " ").split()
+        for t in raw_tags:
+            t = re.sub(r"[^\w\-]", "", str(t).lstrip("#").strip(), flags=re.UNICODE)
+            if t and t.lower() not in [x.lower() for x in tags]:
+                tags.append(t)
+        entry["tags"] = tags[:6]
         try:
             entry["score"] = int(clip.get("score", 8))
         except (TypeError, ValueError):

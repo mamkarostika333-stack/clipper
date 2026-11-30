@@ -10,6 +10,27 @@ from .pipeline import _load_segments, _probe_duration, resolve_video_id, resolve
 from .transcribe import Segment, transcribe
 
 
+def _write_caption_file(clip_path: Path, fragment: dict) -> None:
+    """Save description + hashtags next to the clip for easy copy-paste when posting."""
+    caption = (fragment.get("caption") or "").strip()
+    hashtags = (fragment.get("hashtags") or "").strip()
+    if not caption and not hashtags:
+        return
+    txt = clip_path.with_suffix(".txt")
+    if txt.exists():
+        return
+    lines = []
+    if caption:
+        lines.append(caption)
+    if hashtags:
+        lines.append("")
+        lines.append(hashtags)
+    try:
+        txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
 class SourceWorker:
     """Processes one source at a time. Cancel checks between stages."""
 
@@ -141,6 +162,8 @@ class SourceWorker:
                 start=c["start"], end=c["end"], duration=round(c["end"] - c["start"], 2),
                 description=f"{c.get('title', '')}: {c.get('reason', '')}".strip(": "),
                 topic="", score=c.get("score", 0),
+                caption=c.get("caption", ""),
+                hashtags=" ".join("#" + t for t in c.get("tags", [])),
             )
             con_count += 1
 
@@ -252,9 +275,11 @@ class SourceWorker:
                 existing = store.add_clip(
                     path=str(clip_path), source_id=source_id, fragment_id=f["id"],
                     category=row["category"] or "",
+                    caption=f.get("caption", ""), hashtags=f.get("hashtags", ""),
                 )
                 if existing:
                     store.set_clip_status(existing, "pending_review")
+                _write_caption_file(clip_path, f)
                 done += 1
                 continue
             srt = build_srt(segments, f["start"], f["end"], out_dir / f"{name}.srt") if segments else None
@@ -273,9 +298,11 @@ class SourceWorker:
                 duration=(meta or {}).get("duration"),
                 width=(meta or {}).get("width"), height=(meta or {}).get("height"),
                 category=row["category"] or "",
+                caption=f.get("caption", ""), hashtags=f.get("hashtags", ""),
             )
             if cid:
                 store.set_clip_status(cid, "pending_review" if ok else "needs_fix")
+            _write_caption_file(clip_path, f)
             done += 1
             warn = "" if ok else " (QC: " + "; ".join(reasons)[:80] + ")"
             self.on_progress(f"Клип {idx}/{total} готов{warn}.")

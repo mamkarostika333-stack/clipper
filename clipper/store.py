@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS fragments(
   emotion TEXT DEFAULT '',
   hook TEXT DEFAULT '',
   appeal TEXT DEFAULT '',
+  caption TEXT DEFAULT '',
+  hashtags TEXT DEFAULT '',
   score INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'found'
 );
@@ -47,6 +49,8 @@ CREATE TABLE IF NOT EXISTS clips(
   path TEXT NOT NULL,
   duration REAL, width INTEGER, height INTEGER,
   category TEXT DEFAULT '',
+  caption TEXT DEFAULT '',
+  hashtags TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'created',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(path)
@@ -63,12 +67,22 @@ def db_path() -> Path:
     return Path(os.environ.get("SM_DB", "source_manager.db")).resolve()
 
 
+def _migrate(con: sqlite3.Connection) -> None:
+    """Add columns that appeared after the DB was created (old databases)."""
+    for table in ("fragments", "clips"):
+        cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for col in ("caption", "hashtags"):
+            if col not in cols:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''")
+
+
 def connect() -> sqlite3.Connection:
     p = db_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(p)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    _migrate(con)
     for name in DEFAULT_THEMES:
         con.execute("INSERT OR IGNORE INTO themes(name) VALUES(?)", (name,))
     con.commit()
@@ -192,12 +206,14 @@ def add_fragment(source_id: int, **f) -> int:
     try:
         cur = con.execute(
             "INSERT INTO fragments(source_id, start, end, duration, description, topic,"
-            " has_quote, emotion, hook, appeal, score) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            " has_quote, emotion, hook, appeal, caption, hashtags, score) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 source_id, f.get("start"), f.get("end"), f.get("duration"),
                 f.get("description", ""), f.get("topic", ""),
                 int(f.get("has_quote", 0)), f.get("emotion", ""),
-                f.get("hook", ""), f.get("appeal", ""), int(f.get("score", 0)),
+                f.get("hook", ""), f.get("appeal", ""),
+                f.get("caption", ""), f.get("hashtags", ""),
+                int(f.get("score", 0)),
             ),
         )
         con.commit()
@@ -242,13 +258,14 @@ def list_fragments(source_id: int | None = None) -> list[dict]:
 
 def add_clip(path: str, source_id: int | None = None, fragment_id: int | None = None,
              duration: float | None = None, width: int | None = None,
-             height: int | None = None, category: str = "") -> int | None:
+             height: int | None = None, category: str = "",
+             caption: str = "", hashtags: str = "") -> int | None:
     con = connect()
     try:
         cur = con.execute(
-            "INSERT OR IGNORE INTO clips(path, source_id, fragment_id, duration, width, height, category)"
-            " VALUES(?,?,?,?,?,?,?)",
-            (path, source_id, fragment_id, duration, width, height, category),
+            "INSERT OR IGNORE INTO clips(path, source_id, fragment_id, duration, width, height, category, caption, hashtags)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (path, source_id, fragment_id, duration, width, height, category, caption, hashtags),
         )
         con.commit()
         return cur.lastrowid if cur.lastrowid else None
@@ -284,6 +301,34 @@ def set_clip_status(clip_id: int, status: str) -> None:
     try:
         con.execute("UPDATE clips SET status=? WHERE id=?", (status, clip_id))
         con.commit()
+    finally:
+        con.close()
+
+
+def set_clip_caption(clip_id: int, caption: str, hashtags: str) -> None:
+    con = connect()
+    try:
+        con.execute("UPDATE clips SET caption=?, hashtags=? WHERE id=?",
+                    (caption, hashtags, clip_id))
+        con.commit()
+    finally:
+        con.close()
+
+
+def get_clip(clip_id: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM clips WHERE id=?", (clip_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
+
+
+def get_fragment(fragment_id: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM fragments WHERE id=?", (fragment_id,)).fetchone()
+        return dict(row) if row else None
     finally:
         con.close()
 

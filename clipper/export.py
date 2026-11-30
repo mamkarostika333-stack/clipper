@@ -44,6 +44,13 @@ def export_approved(export_dir: str | Path = "publish") -> tuple[list[dict], lis
         dest = dest_dir / src_file.name
         if src_file.name not in exported_names:
             shutil.copy2(src_file, dest)
+            caption = clip.get("caption") or ""
+            hashtags = clip.get("hashtags") or ""
+            if not caption or not hashtags:
+                frag = store.get_fragment(clip["fragment_id"]) if clip.get("fragment_id") else None
+                if frag:
+                    caption = caption or frag.get("caption", "")
+                    hashtags = hashtags or frag.get("hashtags", "")
             entry = {
                 "file": str(dest),
                 "category": category,
@@ -51,6 +58,8 @@ def export_approved(export_dir: str | Path = "publish") -> tuple[list[dict], lis
                 "source_url": src_row.get("url") or src_row.get("path"),
                 "source_title": src_row.get("title"),
                 "duration": clip.get("duration"),
+                "description": caption,
+                "hashtags": hashtags,
                 "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             manifest.append(entry)
