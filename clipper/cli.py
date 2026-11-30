@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-22-sm1"
+BUILD = "2026-07-22-sm1b"
 
 
 def main() -> None:
@@ -19,7 +19,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Cut a video/stream recording into vertical short clips."
     )
-    parser.add_argument("input", help="Path to source video (mp4/mkv/...)")
+    parser.add_argument("input", nargs="?", default=None, help="Path to source video (mp4/mkv/...), or use --gui")
     parser.add_argument("-o", "--out", default="output", help="Output directory")
     parser.add_argument("--max-clips", type=int, default=10)
     parser.add_argument("--min-len", type=int, default=int(os.environ.get("MIN_LEN", "15")), help="Minimum clip length, seconds")
@@ -34,6 +34,8 @@ def main() -> None:
         from .gui import run_gui
         run_gui()
         return
+    if not args.input:
+        parser.error("the following arguments are required: input (or use --gui)")
 
     run_pipeline(
         src=args.input,
