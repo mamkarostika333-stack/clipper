@@ -58,6 +58,7 @@ class SourceWorker:
             store.set_status(source_id, "analyzing")
             self.on_progress("Скачивание видео...")
             src, video_id = download_video(src_row["url"], out_path)
+            store.set_path(source_id, src)  # remember where the file landed
 
         path = Path(src)
         if video_id == "":
@@ -191,9 +192,18 @@ class SourceWorker:
             return
         src = row["path"]
         if not src or not Path(src).exists():
-            store.set_status(source_id, "error", "source file missing")
-            self.on_progress("Файл видео не найден.")
-            return
+            # path lost (e.g. downloaded in a previous session) - re-download from url
+            if row["url"]:
+                self.on_progress("Файл не найден - скачиваю заново по ссылке...")
+                from .downloader import download_video as _dl
+                out_path = Path("output")
+                out_path.mkdir(parents=True, exist_ok=True)
+                src, video_id = _dl(row["url"], out_path)
+                store.set_path(source_id, src)
+            else:
+                store.set_status(source_id, "error", "source file missing")
+                self.on_progress("Файл видео не найден и ссылки нет.")
+                return
         if row["status"] not in ("analyzed", "processed"):
             self.on_progress("Сначала проанализируй видео (▶ Обработать).")
             return
@@ -205,6 +215,10 @@ class SourceWorker:
 
         out_path = Path("output")
         video_id = Path(src).stem
+        # for URL-downloaded files (output/source.mp4) read the real video id from marker
+        marker = out_path / "source_id.txt"
+        if marker.exists():
+            video_id = marker.read_text(encoding="utf-8").strip() or video_id
         out_dir = out_path / video_id
         out_dir.mkdir(parents=True, exist_ok=True)
         cache_file = out_path / f"transcript_{video_id}.json"

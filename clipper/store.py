@@ -130,6 +130,15 @@ def set_meta(source_id: int, **meta) -> None:
         con.close()
 
 
+def set_path(source_id: int, path: str) -> None:
+    con = connect()
+    try:
+        con.execute("UPDATE sources SET path=? WHERE id=?", (path, source_id))
+        con.commit()
+    finally:
+        con.close()
+
+
 def set_status(source_id: int, status: str, error: str = "") -> None:
     if status not in SOURCE_STATUSES:
         raise ValueError(f"unknown source status: {status}")
