@@ -10,6 +10,12 @@ set /a FAILS=0
 echo Updating updater itself...
 call :dl update.bat update.bat.new
 if exist update.bat.new (
+    findstr /C:"statically" update.bat.new >NUL 2>&1
+    if errorlevel 1 (
+        del update.bat.new 2>NUL
+        echo   skipping stale updater copy from mirror.
+        goto updater_done
+    )
     fc /b update.bat update.bat.new >NUL 2>&1
     if errorlevel 1 (
         copy /y update.bat.new update.bat >NUL
@@ -21,6 +27,7 @@ if exist update.bat.new (
     del update.bat.new
     echo   updater already up to date.
 )
+:updater_done
 
 for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py clipper/yt_upload.py clipper/publish.py run.bat manager.bat install_ffmpeg.bat) do (
     call :dl %%F
@@ -42,12 +49,12 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm18" clipper\cli.py >NUL 2>&1
+findstr /C:"sm19" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm18, download it manually via browser:
+    echo WARNING: cli.py is older than sm19, download it manually via browser:
     echo https://raw.githubusercontent.com/%REPO%/main/clipper/cli.py
 ) else (
-    echo cli.py build sm18: OK
+    echo cli.py build sm19: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (
