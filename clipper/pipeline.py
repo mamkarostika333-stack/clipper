@@ -40,8 +40,10 @@ def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | 
     if src and segments:
         duration = _probe_duration(src)
         if duration:
-            drift = abs(segments[-1].end - duration)
-            if drift > max(30, duration * 0.05):
+            # Poisoned-cache signature: transcript claims MORE than the video has
+            # (e.g. stale source.mp4 transcribed under a new id).
+            # A transcript that ENDS EARLIER is normal - VAD skips trailing music/silence.
+            if segments[-1].end > duration + max(30, duration * 0.05):
                 print(
                     f"      cached transcript does not match this video "
                     f"(cache {int(segments[-1].end // 60)} min vs video {int(duration // 60)} min) - re-transcribing",
@@ -49,6 +51,11 @@ def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | 
                 )
                 cache_file.unlink()
                 return None
+            if duration - segments[-1].end > 30:
+                print(
+                    f"      note: transcript ends {int(duration - segments[-1].end)}s before video end (trailing music/silence) - OK",
+                    flush=True,
+                )
     return segments
 
 
