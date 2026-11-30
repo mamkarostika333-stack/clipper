@@ -3,6 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from .library import ffmpeg as _ffmpeg_bin, ffprobe as _ffprobe_bin
 from .transcribe import Segment
 
 SUB_STYLE = (
@@ -94,7 +95,7 @@ def detect_webcam(src: str) -> str | None:
         return None
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
+            [_ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
             capture_output=True, text=True, timeout=30,
         )
         duration = float(out.stdout.strip())
@@ -109,7 +110,7 @@ def detect_webcam(src: str) -> str | None:
         frame_path = f"_webcam_probe_{int(t)}.jpg"
         try:
             subprocess.run(
-                ["ffmpeg", "-y", "-ss", f"{t:.1f}", "-i", src, "-frames:v", "1", frame_path],
+                [_ffmpeg_bin(), "-y", "-ss", f"{t:.1f}", "-i", src, "-frames:v", "1", frame_path],
                 capture_output=True, timeout=60,
             )
             img = cv2.imread(frame_path)
@@ -159,7 +160,7 @@ def detect_webcam(src: str) -> str | None:
 def _source_size(src: str) -> tuple[int, int]:
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+            [_ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
              "-show_entries", "stream=width,height", "-of", "csv=p=0", src],
             capture_output=True, text=True, timeout=30,
         )
@@ -264,7 +265,7 @@ def cut_vertical(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     base = [
-        "ffmpeg", "-y",
+        _ffmpeg_bin(), "-y",
         "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", src,
     ]
     if banner:

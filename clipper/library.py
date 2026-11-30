@@ -1,16 +1,39 @@
 """Source library: add files/URLs, probe metadata via ffprobe."""
 import json
+import os
 import subprocess
 from pathlib import Path
 
 from . import store
 
 
+def ffmpeg() -> str:
+    """ffmpeg executable: FFMPEG_PATH env > local ffmpeg/bin > PATH."""
+    p = os.environ.get("FFMPEG_PATH", "").strip()
+    if p:
+        return p
+    local = Path("ffmpeg") / "bin" / "ffmpeg.exe"
+    if local.exists():
+        return str(local)
+    return "ffmpeg"
+
+
+def ffprobe() -> str:
+    """ffprobe executable: FFMPEG_PATH env (same dir) > local ffmpeg/bin > PATH."""
+    p = os.environ.get("FFMPEG_PATH", "").strip()
+    if p:
+        return str(Path(p).with_name("ffprobe.exe")) if "ffprobe" not in p else p
+    local = Path("ffmpeg") / "bin" / "ffprobe.exe"
+    if local.exists():
+        return str(local)
+    return "ffprobe"
+
+
 def ffprobe_meta(path: str | Path) -> dict | None:
     """Return duration/width/height/fps/audio_streams/title, or None on failure."""
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-print_format", "json",
+            [ffprobe(), "-v", "error", "-print_format", "json",
              "-show_format", "-show_streams", str(path)],
             capture_output=True, text=True, timeout=60,
         ).stdout

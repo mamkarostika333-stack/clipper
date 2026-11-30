@@ -15,7 +15,7 @@ if errorlevel 1 (
 )
 echo   updater already up to date.
 
-for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py run.bat manager.bat) do (
+for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py run.bat manager.bat install_ffmpeg.bat) do (
     call :dl %%F
 )
 
@@ -35,12 +35,12 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm8" clipper\cli.py >NUL 2>&1
+findstr /C:"sm9" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm8, download it manually via browser:
+    echo WARNING: cli.py is older than sm9, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
 ) else (
-    echo cli.py build sm8: OK
+    echo cli.py build sm9: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (

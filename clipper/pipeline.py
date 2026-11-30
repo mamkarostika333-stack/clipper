@@ -7,6 +7,7 @@ from pathlib import Path
 from .cutter import build_srt, cut_vertical, detect_webcam, find_banner, _safe_name
 from .downloader import download_video, is_url
 from .highlights import find_highlights
+from .library import ffprobe as _ffprobe_bin
 from .transcribe import Segment, transcribe
 
 
@@ -20,7 +21,7 @@ def _probe_duration(src: str) -> float | None:
 
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
+            [_ffprobe_bin(), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src],
             capture_output=True, text=True, timeout=30,
         )
         return float(out.stdout.strip())
