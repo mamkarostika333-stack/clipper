@@ -4,7 +4,7 @@ echo ============================================
 echo  Clipper updater
 echo ============================================
 
-for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py run.bat) do (
+for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/gui.py run.bat manager.bat) do (
     echo Updating %%F ...
     powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%%F' -OutFile '%%F'"
     if errorlevel 1 (
@@ -42,6 +42,13 @@ if errorlevel 1 (
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
 ) else (
     echo cli.py: OK
+)
+findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: gui.py looks OLD, download it manually via browser:
+    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/gui.py
+) else (
+    echo gui.py: OK
 )
 echo.
 echo Update finished.

@@ -1,0 +1,300 @@
+"""SQLite storage for Source Manager: sources, fragments, clips, themes."""
+import os
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS themes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE NOT NULL,
+  target_weekly INTEGER NOT NULL DEFAULT 5
+);
+CREATE TABLE IF NOT EXISTS sources(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  path TEXT NOT NULL DEFAULT '',
+  url TEXT,
+  title TEXT DEFAULT '',
+  duration REAL,
+  width INTEGER,
+  height INTEGER,
+  fps REAL,
+  audio_streams INTEGER,
+  category TEXT,
+  rights_confirmed INTEGER NOT NULL DEFAULT 0,
+  license_note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'added',
+  error TEXT NOT NULL DEFAULT '',
+  added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(path, url)
+);
+CREATE TABLE IF NOT EXISTS fragments(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id INTEGER NOT NULL REFERENCES sources(id),
+  start REAL, end REAL, duration REAL,
+  description TEXT DEFAULT '',
+  topic TEXT DEFAULT '',
+  has_quote INTEGER NOT NULL DEFAULT 0,
+  emotion TEXT DEFAULT '',
+  hook TEXT DEFAULT '',
+  appeal TEXT DEFAULT '',
+  score INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'found'
+);
+CREATE TABLE IF NOT EXISTS clips(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id INTEGER REFERENCES sources(id),
+  fragment_id INTEGER REFERENCES fragments(id),
+  path TEXT NOT NULL,
+  duration REAL, width INTEGER, height INTEGER,
+  category TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'created',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(path)
+);
+"""
+
+DEFAULT_THEMES = ["Gaming Clips", "Podcast Moments", "Creator Moments"]
+
+SOURCE_STATUSES = ["added", "pending", "analyzing", "analyzed", "processed", "error", "archived"]
+CLIP_STATUSES = ["created", "pending_review", "approved", "needs_fix", "rejected"]
+
+
+def db_path() -> Path:
+    return Path(os.environ.get("SM_DB", "source_manager.db")).resolve()
+
+
+def connect() -> sqlite3.Connection:
+    p = db_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(p)
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    for name in DEFAULT_THEMES:
+        con.execute("INSERT OR IGNORE INTO themes(name) VALUES(?)", (name,))
+    con.commit()
+    return con
+
+
+# ---------- sources ----------
+
+def add_source(path: str = "", url: str = "", title: str = "") -> int | None:
+    con = connect()
+    try:
+        cur = con.execute(
+            "INSERT OR IGNORE INTO sources(path, url, title) VALUES(?,?,?)",
+            (path, url, title),
+        )
+        con.commit()
+        if cur.lastrowid:
+            return cur.lastrowid
+        row = con.execute(
+            "SELECT id FROM sources WHERE path=? AND COALESCE(url,'')=?",
+            (path, url),
+        ).fetchone()
+        return row["id"] if row else None
+    finally:
+        con.close()
+
+
+def list_sources() -> list[dict]:
+    con = connect()
+    try:
+        return [dict(r) for r in con.execute("SELECT * FROM sources ORDER BY id DESC")]
+    finally:
+        con.close()
+
+
+def get_source(source_id: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
+
+
+def set_meta(source_id: int, **meta) -> None:
+    allowed = ("duration", "width", "height", "fps", "audio_streams", "title")
+    fields = {k: v for k, v in meta.items() if k in allowed}
+    if not fields:
+        return
+    con = connect()
+    try:
+        sets = ", ".join(f"{k}=?" for k in fields)
+        con.execute(
+            f"UPDATE sources SET {sets} WHERE id=?",
+            (*fields.values(), source_id),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def set_status(source_id: int, status: str, error: str = "") -> None:
+    if status not in SOURCE_STATUSES:
+        raise ValueError(f"unknown source status: {status}")
+    con = connect()
+    try:
+        con.execute(
+            "UPDATE sources SET status=?, error=? WHERE id=?",
+            (status, error, source_id),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def set_category(source_id: int, category: str) -> None:
+    con = connect()
+    try:
+        con.execute("UPDATE sources SET category=? WHERE id=?", (category, source_id))
+        con.commit()
+    finally:
+        con.close()
+
+
+def set_rights(source_id: int, confirmed: bool, note: str = "") -> None:
+    con = connect()
+    try:
+        con.execute(
+            "UPDATE sources SET rights_confirmed=?, license_note=? WHERE id=?",
+            (1 if confirmed else 0, note, source_id),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def delete_source(source_id: int) -> None:
+    con = connect()
+    try:
+        con.execute("DELETE FROM fragments WHERE source_id=?", (source_id,))
+        con.execute("DELETE FROM clips WHERE source_id=?", (source_id,))
+        con.execute("DELETE FROM sources WHERE id=?", (source_id,))
+        con.commit()
+    finally:
+        con.close()
+
+
+# ---------- fragments ----------
+
+def add_fragment(source_id: int, **f) -> int:
+    con = connect()
+    try:
+        cur = con.execute(
+            "INSERT INTO fragments(source_id, start, end, duration, description, topic,"
+            " has_quote, emotion, hook, appeal, score) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                source_id, f.get("start"), f.get("end"), f.get("duration"),
+                f.get("description", ""), f.get("topic", ""),
+                int(f.get("has_quote", 0)), f.get("emotion", ""),
+                f.get("hook", ""), f.get("appeal", ""), int(f.get("score", 0)),
+            ),
+        )
+        con.commit()
+        return cur.lastrowid
+    finally:
+        con.close()
+
+
+def list_fragments(source_id: int | None = None) -> list[dict]:
+    con = connect()
+    try:
+        if source_id is None:
+            rows = con.execute("SELECT * FROM fragments ORDER BY id DESC")
+        else:
+            rows = con.execute("SELECT * FROM fragments WHERE source_id=? ORDER BY score DESC", (source_id,))
+        return [dict(r) for r in rows]
+    finally:
+        con.close()
+
+
+# ---------- clips ----------
+
+def add_clip(path: str, source_id: int | None = None, fragment_id: int | None = None,
+             duration: float | None = None, width: int | None = None,
+             height: int | None = None, category: str = "") -> int | None:
+    con = connect()
+    try:
+        cur = con.execute(
+            "INSERT OR IGNORE INTO clips(path, source_id, fragment_id, duration, width, height, category)"
+            " VALUES(?,?,?,?,?,?,?)",
+            (path, source_id, fragment_id, duration, width, height, category),
+        )
+        con.commit()
+        return cur.lastrowid if cur.lastrowid else None
+    finally:
+        con.close()
+
+
+def list_clips(status: str | None = None) -> list[dict]:
+    con = connect()
+    try:
+        if status:
+            rows = con.execute("SELECT * FROM clips WHERE status=? ORDER BY id DESC", (status,))
+        else:
+            rows = con.execute("SELECT * FROM clips ORDER BY id DESC")
+        return [dict(r) for r in rows]
+    finally:
+        con.close()
+
+
+def set_clip_status(clip_id: int, status: str) -> None:
+    if status not in CLIP_STATUSES:
+        raise ValueError(f"unknown clip status: {status}")
+    con = connect()
+    try:
+        con.execute("UPDATE clips SET status=? WHERE id=?", (status, clip_id))
+        con.commit()
+    finally:
+        con.close()
+
+
+# ---------- themes / stats ----------
+
+def list_themes() -> list[dict]:
+    con = connect()
+    try:
+        return [dict(r) for r in con.execute("SELECT * FROM themes ORDER BY id")]
+    finally:
+        con.close()
+
+
+def set_target_weekly(theme_name: str, target: int) -> None:
+    con = connect()
+    try:
+        con.execute("UPDATE themes SET target_weekly=? WHERE name=?", (target, theme_name))
+        con.commit()
+    finally:
+        con.close()
+
+
+def stats() -> dict:
+    con = connect()
+    try:
+        q = lambda sql, *a: con.execute(sql, a).fetchone()[0]  # noqa: E731
+        out = {
+            "sources_total": q("SELECT COUNT(*) FROM sources"),
+            "sources_analyzed": q("SELECT COUNT(*) FROM sources WHERE status IN ('analyzed','processed')"),
+            "sources_error": q("SELECT COUNT(*) FROM sources WHERE status='error'"),
+            "fragments_total": q("SELECT COUNT(*) FROM fragments"),
+            "clips_total": q("SELECT COUNT(*) FROM clips"),
+            "clips_approved": q("SELECT COUNT(*) FROM clips WHERE status='approved'"),
+            "clips_rejected": q("SELECT COUNT(*) FROM clips WHERE status='rejected'"),
+        }
+        out["avg_fragments_per_source"] = (
+            round(out["fragments_total"] / out["sources_analyzed"], 1)
+            if out["sources_analyzed"] else 0.0
+        )
+        by_theme = {}
+        for t in con.execute("SELECT name, target_weekly FROM themes ORDER BY id"):
+            name, target = t["name"], t["target_weekly"]
+            ready = con.execute(
+                "SELECT COUNT(*) FROM clips WHERE category=? AND status='approved'",
+                (name,),
+            ).fetchone()[0]
+            by_theme[name] = {"target_weekly": target, "approved_ready": ready}
+        out["by_theme"] = by_theme
+        return out
+    finally:
+        con.close()

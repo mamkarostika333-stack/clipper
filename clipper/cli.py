@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-07-21-nvenc-min"
+BUILD = "2026-07-22-sm1"
 
 
 def main() -> None:
@@ -27,7 +27,13 @@ def main() -> None:
     parser.add_argument("--whisper-model", default=None, help="Overrides WHISPER_MODEL from .env")
     parser.add_argument("--language", default=None, help="Audio language code, e.g. ru")
     parser.add_argument("--no-subs", action="store_true", help="Do not burn subtitles")
+    parser.add_argument("--gui", action="store_true", help="Open Source Manager window")
     args = parser.parse_args()
+
+    if args.gui:
+        from .gui import run_gui
+        run_gui()
+        return
 
     run_pipeline(
         src=args.input,
