@@ -111,6 +111,9 @@ if not errorlevel 1 goto dl_have
 rem method 2: curl from jsDelivr CDN mirror (works in RF without proxy)
 curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.jsdelivr.net/gh/%REPO%@main/%REL%" 2>NUL
 if not errorlevel 1 goto dl_have
+rem method 2b: curl from statically.io CDN mirror (serves .bat too)
+curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.statically.io/gh/%REPO%/main/%REL%" 2>NUL
+if not errorlevel 1 goto dl_have
 rem method 3: powershell direct
 powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }" 2>NUL
 if not errorlevel 1 goto dl_have
