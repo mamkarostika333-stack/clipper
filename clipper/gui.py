@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import library, store
+from .worker import SourceWorker
 
 STATUS_RU = {
     "added": "Добавлено",
@@ -47,6 +48,11 @@ class SourceManagerApp(tk.Tk):
         ttk.Button(top, text="Назначить выбранным", command=self.assign_category).pack(side="left", padx=4)
         ttk.Button(top, text="Права подтверждены", command=self.confirm_rights).pack(side="left")
 
+        self.process_btn = ttk.Button(top, text="▶ Обработать", command=self.process_selected)
+        self.process_btn.pack(side="left", padx=(16, 0))
+        self.cancel_btn = ttk.Button(top, text="Стоп", command=self.cancel_processing, state="disabled")
+        self.cancel_btn.pack(side="left", padx=4)
+
         cols = ("id", "name", "dur", "res", "fps", "cat", "rights", "status")
         heads = ("ID", "Файл / ссылка", "Длит.", "Разрешение", "FPS", "Тематика", "Права", "Статус")
         self.tree = ttk.Treeview(self, columns=cols, show="headings")
@@ -64,6 +70,7 @@ class SourceManagerApp(tk.Tk):
 
         self.info = ttk.Label(self, text="")
         self.info.pack(fill="x", padx=8, pady=(0, 6))
+        self.worker = SourceWorker(on_progress=self._progress)
         self.refresh()
 
     # ---------- actions ----------
@@ -74,6 +81,32 @@ class SourceManagerApp(tk.Tk):
     def _apply_category(self):
         cat = self.category.get()
         return cat
+
+    def _progress(self, msg: str):
+        self.after(0, lambda: self.info.config(text=msg))
+
+    def process_selected(self):
+        ids = self._selected_ids()
+        if not ids:
+            self.info.config(text="Выберите источник в таблице.")
+            return
+        self.worker.cancel_event.clear()
+        self.process_btn.config(state="disabled")
+        self.cancel_btn.config(state="normal")
+        self.worker.start(ids[0])
+        self._watch()
+
+    def cancel_processing(self):
+        self.worker.cancel()
+        self.info.config(text="Останавливаю после текущего этапа...")
+
+    def _watch(self):
+        if self.worker.busy.locked():
+            self.after(700, self._watch)
+        else:
+            self.process_btn.config(state="normal")
+            self.cancel_btn.config(state="disabled")
+            self.refresh()
 
     def add_files(self):
         paths = filedialog.askopenfilenames(

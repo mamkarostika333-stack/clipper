@@ -1,0 +1,136 @@
+"""Background worker: download -> transcribe -> LLM analysis -> fragments in DB."""
+import threading
+import time
+from pathlib import Path
+
+from . import library, store
+from .downloader import download_video, is_url
+from .highlights import find_highlights
+from .pipeline import _load_segments, _probe_duration
+from .transcribe import Segment, transcribe
+
+
+class SourceWorker:
+    """Processes one source at a time. Cancel checks between stages."""
+
+    def __init__(self, on_progress=None):
+        self.on_progress = on_progress or (lambda msg: None)
+        self.cancel_event = threading.Event()
+        self.busy = threading.Lock()
+
+    # ---- helpers ----
+
+    def _cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    def process(self, source_id: int) -> None:
+        if not self.busy.acquire(blocking=False):
+            self.on_progress("Уже идёт обработка другого видео — подожди.")
+            return
+        try:
+            self._process(source_id)
+        except Exception as e:
+            store.set_status(source_id, "error", str(e)[:300])
+            self.on_progress(f"Ошибка: {str(e)[:160]}")
+        finally:
+            self.busy.release()
+
+    def _process(self, source_id: int) -> None:
+        src_row = store.get_source(source_id)
+        if not src_row:
+            self.on_progress("Источник не найден.")
+            return
+        src, video_id = src_row["path"], ""
+        out_path = Path("output")
+        out_path.mkdir(parents=True, exist_ok=True)
+
+        # ---- stage 0: download (for links) ----
+        if not src or not Path(src).exists():
+            if not src_row["url"]:
+                store.set_status(source_id, "error", "file not found and no url")
+                self.on_progress("Файл не найден и ссылки нет.")
+                return
+            if self._cancelled():
+                return
+            store.set_status(source_id, "analyzing")
+            self.on_progress("Скачивание видео...")
+            src, video_id = download_video(src_row["url"], out_path)
+
+        path = Path(src)
+        if video_id == "":
+            video_id = path.stem
+
+        # ---- stage 1: metadata (if unknown) + transcript ----
+        if self._cancelled():
+            store.set_status(source_id, "pending")
+            return
+        meta = library.ffprobe_meta(path)
+        if meta:
+            store.set_meta(
+                source_id,
+                duration=meta["duration"], width=meta["width"], height=meta["height"],
+                fps=meta["fps"], audio_streams=meta["audio_streams"],
+                title=src_row["title"] or meta["title"] or path.stem,
+            )
+        store.set_status(source_id, "analyzing")
+        self.on_progress("Расшифровка речи (Whisper)...")
+
+        cache_file = out_path / f"transcript_{video_id}.json"
+        segments = _load_segments(cache_file, str(path))
+        if segments is None:
+            whisper_model = __import__("os").environ.get("WHISPER_MODEL", "small")
+            language = __import__("os").environ.get("LANGUAGE", None) or "ru"
+            segments = transcribe(str(path), model_size=whisper_model, language=language)
+            cache_file.write_text(
+                __import__("json").dumps(
+                    [{"start": s.start, "end": s.end, "text": s.text} for s in segments],
+                    ensure_ascii=False, indent=2,
+                ),
+                encoding="utf-8",
+            )
+        if not segments:
+            store.set_status(source_id, "error", "empty transcript")
+            self.on_progress("Расшифровка пуста — видео без речи?")
+            return
+
+        # ---- stage 2: LLM analysis ----
+        if self._cancelled():
+            store.set_status(source_id, "pending")
+            return
+        self.on_progress("ИИ ищет интересные моменты (может занять минуту)...")
+        min_len = int(__import__("os").environ.get("MIN_LEN", "15"))
+        max_len = int(__import__("os").environ.get("MAX_LEN", "60"))
+        clips = find_highlights(
+            segments, max_clips=10, min_len=min_len, max_len=max_len,
+        )
+        if self._cancelled():
+            store.set_status(source_id, "pending")
+            return
+
+        # ---- stage 3: save fragments ----
+        con_count = 0
+        for c in clips:
+            existing = [
+                f for f in store.list_fragments(source_id)
+                if abs((f["start"] or 0) - c["start"]) < 1.0
+            ]
+            if existing:
+                continue
+            store.add_fragment(
+                source_id,
+                start=c["start"], end=c["end"], duration=round(c["end"] - c["start"], 2),
+                description=f"{c.get('title', '')}: {c.get('reason', '')}".strip(": "),
+                topic="", score=c.get("score", 0),
+            )
+            con_count += 1
+
+        store.set_status(source_id, "analyzed")
+        self.on_progress(f"Готово: найдено фрагментов {len(clips)} (новых: {con_count}).")
+
+    def start(self, source_id: int) -> threading.Thread:
+        t = threading.Thread(target=self.process, args=(source_id,), daemon=True)
+        t.start()
+        return t
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
