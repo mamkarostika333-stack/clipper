@@ -184,7 +184,7 @@ class SourceManagerApp(tk.Tk):
                 r["fps"] or "-",
                 r["category"] or "",
                 "да" if r["rights_confirmed"] else "нет",
-                STATUS_RU.get(r["status"], r["status"]),
+                (STATUS_RU.get(r["status"], r["status"]) + (": " + r["error"][:60] if r["error"] else "")),
             ))
         st = store.stats()
         self.info.config(
