@@ -5,15 +5,19 @@ echo  Clipper updater
 echo ============================================
 
 echo Updating updater itself...
-call :dl update.bat
-if exist update.bat.new del update.bat.new
-fc /b update.bat "%~f0" >NUL 2>&1
-if errorlevel 1 (
-    echo   updater updated. Restarting with new version...
-    call update.bat
-    exit /b 0
+call :dl update.bat update.bat.new
+if exist update.bat.new (
+    fc /b update.bat update.bat.new >NUL 2>&1
+    if errorlevel 1 (
+        copy /y update.bat.new update.bat >NUL
+        del update.bat.new
+        echo   updater updated. Restarting with new version...
+        call update.bat
+        exit /b 0
+    )
+    del update.bat.new
+    echo   updater already up to date.
 )
-echo   updater already up to date.
 
 for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py run.bat manager.bat install_ffmpeg.bat) do (
     call :dl %%F
@@ -49,7 +53,7 @@ if errorlevel 1 (
 ) else (
     echo gui.py: OK
 )
-findstr /C:"generate_clips" clipper\worker.py >NUL 2>&1
+findstr /C:"resolve_video_id" clipper\worker.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: worker.py looks OLD, download it manually via browser:
     echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/worker.py
@@ -76,22 +80,26 @@ pause
 exit /b 0
 
 :dl
-rem %1 = relative path on github
+rem %1 = relative path on github, %2 = optional local destination (default: same)
 set "REL=%~1"
+set "DEST=%~2"
+if not defined DEST set "DEST=%REL%"
 set /a N=0
 :dl_try
 set /a N+=1
-powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%REL%' -TimeoutSec 40; exit 0 }catch{ exit 1 }"
+if exist "%DEST%.part" del "%DEST%.part"
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }"
 if errorlevel 1 (
     echo   direct failed, trying via proxy...
-    powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%REL%' -TimeoutSec 40 -Proxy 'http://127.0.0.1:10809'; exit 0 }catch{ exit 1 }"
+    powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60 -Proxy 'http://127.0.0.1:10809'; exit 0 }catch{ exit 1 }"
 )
-if not exist "%REL%" if %N% lss 3 (
+if not exist "%DEST%.part" if %N% lss 3 (
     echo   retry %N%/3 for %REL% ...
     goto dl_try
 )
-if exist "%REL%" (
-    echo   %REL%: downloaded
+if exist "%DEST%.part" (
+    move /y "%DEST%.part" "%DEST%" >NUL
+    echo   %DEST%: updated
 ) else (
     echo   *** FAILED: %REL% - download manually: https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%
 )
