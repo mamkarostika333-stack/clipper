@@ -5,11 +5,16 @@ echo  FFmpeg 7.1 installer (works with GTX 1050 Ti NVENC)
 echo ============================================
 
 if exist ffmpeg\bin\ffmpeg.exe (
-    echo ffmpeg\bin\ffmpeg.exe already exists - checking version...
+    echo Found existing ffmpeg:
     ffmpeg\bin\ffmpeg.exe -version | findstr /C:"ffmpeg version"
-    echo If the version below is not 7.1, delete the ffmpeg folder and re-run this.
-    pause
-    exit /b 0
+    ffmpeg\bin\ffmpeg.exe -version 2>NUL | findstr /C:"ffmpeg version 7.1" >NUL
+    if not errorlevel 1 (
+        echo Already ffmpeg 7.1 - nothing to do.
+        pause
+        exit /b 0
+    )
+    echo This version is too NEW for GTX 1050 Ti NVENC. Replacing with 7.1...
+    rd /s /q ffmpeg
 )
 
 echo Downloading ffmpeg 7.1 essentials (~88 MB)...
