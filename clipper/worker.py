@@ -230,6 +230,7 @@ class SourceWorker:
         store.set_status(source_id, "analyzing")
 
         total, done, failed = len(fragments), 0, 0
+        print(f"      cutting {total} clips (subs: {'yes' if segments else 'NO - transcript not loaded!'}, webcam: {'yes' if webcam else 'no'})", flush=True)
         for idx, f in enumerate(fragments, start=1):
             if self._cancelled():
                 store.set_status(source_id, "analyzed")
@@ -247,7 +248,9 @@ class SourceWorker:
                     store.set_clip_status(existing, "pending_review")
                 done += 1
                 continue
-            srt = build_srt(segments, f["start"], f["end"], out_path / video_id / f"{name}.srt") if segments else None
+            srt = build_srt(segments, f["start"], f["end"], out_dir / f"{name}.srt") if segments else None
+            if segments and srt is None:
+                print(f"      clip {idx}: no cues in time range {f['start']:.0f}-{f['end']:.0f} - subs skipped", flush=True)
             try:
                 cut_vertical(src, clip_path, f["start"], f["end"], srt)
             except Exception as e:
