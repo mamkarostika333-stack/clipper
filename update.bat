@@ -1,8 +1,11 @@
 @echo off
 cd /d "%~dp0"
 echo ============================================
-echo  Clipper updater
+echo  Clipper updater v3 (curl + jsDelivr mirror)
 echo ============================================
+set "REPO=mamkarostika333-stack/clipper"
+set "PROXY=127.0.0.1:10809"
+set /a FAILS=0
 
 echo Updating updater itself...
 call :dl update.bat update.bat.new
@@ -28,79 +31,116 @@ echo Verifying...
 findstr /C:"find_banner" clipper\cutter.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: cutter.py looks OLD, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cutter.py
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/cutter.py
 ) else (
     echo cutter.py: OK
 )
 findstr /C:"ProxyAPI" clipper\highlights.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: highlights.py looks OLD, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/highlights.py
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/highlights.py
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm15" clipper\cli.py >NUL 2>&1
+findstr /C:"sm16" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm15, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/cli.py
+    echo WARNING: cli.py is older than sm16, download it manually via browser:
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/cli.py
 ) else (
-    echo cli.py build sm15: OK
+    echo cli.py build sm16: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: gui.py looks OLD, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/gui.py
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/gui.py
 ) else (
     echo gui.py: OK
 )
 findstr /C:"recovery" clipper\worker.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: worker.py looks OLD, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/worker.py
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/worker.py
 ) else (
     echo worker.py: OK
 )
 findstr /C:"check_clip" clipper\qc.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: qc.py MISSING, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/qc.py
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/qc.py
 ) else (
     echo qc.py: OK
 )
 findstr /C:"export_approved" clipper\export.py >NUL 2>&1
 if errorlevel 1 (
     echo WARNING: export.py MISSING, download it manually via browser:
-    echo https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/clipper/export.py
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/export.py
 ) else (
     echo export.py: OK
 )
+findstr /C:"jsdelivr" update.bat >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: update.bat itself is OLD - see bootstrap instructions
+) else (
+    echo update.bat v3: OK
+)
+
 echo.
+if %FAILS% GTR 0 (
+    echo %FAILS% file(s) FAILED to download.
+    echo Turn ON v2rayN proxy and run update.bat again.
+) else (
+    echo All files updated successfully.
+)
 echo Update finished.
 pause
 exit /b 0
 
 :dl
-rem %1 = relative path on github, %2 = optional local destination (default: same)
+rem %1 = relative path on github (forward slashes), %2 = optional local destination
 set "REL=%~1"
 set "DEST=%~2"
 if not defined DEST set "DEST=%REL%"
+set "DEST=%DEST:/=\%"
 set /a N=0
 :dl_try
 set /a N+=1
-if exist "%DEST%.part" del "%DEST%.part"
-powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }"
-if errorlevel 1 (
-    echo   direct failed, trying via proxy...
-    powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60 -Proxy 'http://127.0.0.1:10809'; exit 0 }catch{ exit 1 }"
-)
-if not exist "%DEST%.part" if %N% lss 3 (
-    echo   retry %N%/3 for %REL% ...
+if exist "%DEST%.part" del "%DEST%.part" >NUL 2>&1
+rem method 1: curl direct from github raw
+curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 2: curl from jsDelivr CDN mirror (works in RF without proxy)
+curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.jsdelivr.net/gh/%REPO%@main/%REL%" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 3: powershell direct
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 4: curl via local proxy
+curl.exe -fsSL --max-time 60 --proxy "http://%PROXY%" -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 5: powershell via local proxy
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60 -Proxy 'http://%PROXY%'; exit 0 }catch{ exit 1 }" 2>NUL
+if not errorlevel 1 goto dl_have
+if %N% lss 2 (
+    echo   all methods failed, retry %N%/2 for %REL% ...
     goto dl_try
 )
-if exist "%DEST%.part" (
-    move /y "%DEST%.part" "%DEST%" >NUL
-    echo   %DEST%: updated
-) else (
-    echo   *** FAILED: %REL% - download manually: https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%REL%
+:dl_fail
+set /a FAILS+=1
+echo   *** FAILED: %REL%
+echo       download manually: https://raw.githubusercontent.com/%REPO%/main/%REL%
+goto :eof
+:dl_have
+set "PSIZE="
+if exist "%DEST%.part" for %%A in ("%DEST%.part") do set "PSIZE=%%~zA"
+if not defined PSIZE set "PSIZE=0"
+if %PSIZE% LSS 50 (
+    del "%DEST%.part" >NUL 2>&1
+    if %N% lss 2 (
+        echo   bad download, retry for %REL% ...
+        goto dl_try
+    )
+    goto dl_fail
 )
+move /y "%DEST%.part" "%DEST%" >NUL
+echo   %DEST%: updated
 goto :eof
