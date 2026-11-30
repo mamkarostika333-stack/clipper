@@ -231,8 +231,9 @@ def cut_vertical(
         cw, ch, cx, cy, wc_h = webcam
         filters = [
             f"[0:v]split=3[bg][fg][wc]",
-            f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
-            f"crop={width}:{height},gblur=sigma=20[bgb]",
+            # blur at 1/4 resolution - much faster on CPU, looks the same
+            f"[bg]scale={width // 4}:{height // 4}:force_original_aspect_ratio=increase,"
+            f"crop={width // 4}:{height // 4},gblur=sigma=8,scale={width}:{height}[bgb]",
             f"[wc]crop={cw}:{ch}:{cx}:{cy},scale={width}:-2[wcs]",
             f"[fg]scale={width}:-2[fgs]",
             f"[bgb][wcs]overlay=(W-w)/2:0[wtop]",
@@ -241,8 +242,8 @@ def cut_vertical(
     else:
         filters = [
             f"[0:v]split=2[bg][fg]",
-            f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
-            f"crop={width}:{height},gblur=sigma=20[bgb]",
+            f"[bg]scale={width // 4}:{height // 4}:force_original_aspect_ratio=increase,"
+            f"crop={width // 4}:{height // 4},gblur=sigma=8,scale={width}:{height}[bgb]",
             f"[fg]scale={width}:-2[fgs]",
             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[vpre]",
         ]
@@ -305,6 +306,9 @@ def cut_vertical(
                     if ln.strip() and "Lsize=" not in ln and not ln.startswith("frame=")
                 ]
                 err = " | ".join(lines)[-200:]
+                if "nvenc API version" in raw or "minimum required Nvidia driver" in raw:
+                    print("      NVENC: NVIDIA driver is too old for this ffmpeg -", flush=True)
+                    print("      update the NVIDIA driver from nvidia.com to get GPU encoding", flush=True)
             print(f"      nvenc {label} failed ({err or e}), trying simpler settings...", flush=True)
     if not done:
         print("      using cpu...", flush=True)
