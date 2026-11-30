@@ -7,6 +7,10 @@ if not exist .venv\Scripts\activate.bat (
 )
 call .venv\Scripts\activate.bat
 set PYTHONUTF8=1
+rem CUDA DLLs for faster-whisper (same as run.bat)
+set PATH=%CD%\ffmpeg\bin;%PATH%
+set PATH=%CD%\.venv\Lib\site-packages\nvidia\cublas\bin;%PATH%
+set PATH=%CD%\.venv\Lib\site-packages\nvidia\cudnn\bin;%PATH%
 
 echo Checking proxy 127.0.0.1:10809 ...
 if exist ffmpeg\bin\curl.exe (set CURL=ffmpeg\bin\curl.exe) else (set CURL=curl)
