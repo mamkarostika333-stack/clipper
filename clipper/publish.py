@@ -179,13 +179,17 @@ def webbrowser_open(url: str) -> None:
 def publish_due(progress_cb=None) -> list[str]:
     """Upload everything whose time has come (YouTube only; TikTok -> manual)."""
     log = []
-    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    now = datetime.now()
     for pub in store.list_publications():
         if pub["status"] not in ("pending", "scheduled", "manual"):
             continue
         sched = pub.get("scheduled_at")
-        if sched and sched > now:
-            continue
+        if sched:
+            try:
+                if datetime.strptime(sched, "%Y-%m-%d %H:%M") > now:
+                    continue
+            except ValueError:
+                pass  # unparseable timestamp - treat as due
         try:
             upload_one(pub["id"], progress_cb=progress_cb)
             log.append(f"#{pub['id']} {pub['account_name']}: OK")

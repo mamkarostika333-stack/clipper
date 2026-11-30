@@ -430,7 +430,7 @@ class SourceManagerApp(tk.Tk):
         def ok():
             try:
                 when = f"{date_e.get().strip()} {time_e.get().strip()}"
-                datetime.strptime(when, "%Y-%m-%d %H:%M")
+                when = datetime.strptime(when, "%Y-%m-%d %H:%M").strftime("%Y-%m-%d %H:%M")
             except ValueError:
                 messagebox.showerror("Ошибка", "Неверный формат даты/времени.")
                 return
