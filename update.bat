@@ -22,7 +22,7 @@ if exist update.bat.new (
     echo   updater already up to date.
 )
 
-for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py run.bat manager.bat install_ffmpeg.bat) do (
+for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py clipper/yt_upload.py clipper/publish.py run.bat manager.bat install_ffmpeg.bat) do (
     call :dl %%F
 )
 
@@ -42,12 +42,12 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm17" clipper\cli.py >NUL 2>&1
+findstr /C:"sm18" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm17, download it manually via browser:
+    echo WARNING: cli.py is older than sm18, download it manually via browser:
     echo https://raw.githubusercontent.com/%REPO%/main/clipper/cli.py
 ) else (
-    echo cli.py build sm17: OK
+    echo cli.py build sm18: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (
@@ -76,6 +76,20 @@ if errorlevel 1 (
     echo https://raw.githubusercontent.com/%REPO%/main/clipper/export.py
 ) else (
     echo export.py: OK
+)
+findstr /C:"resumable" clipper\yt_upload.py >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: yt_upload.py MISSING, download it manually via browser:
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/yt_upload.py
+) else (
+    echo yt_upload.py: OK
+)
+findstr /C:"enqueue_approved" clipper\publish.py >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: publish.py MISSING, download it manually via browser:
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/publish.py
+) else (
+    echo publish.py: OK
 )
 findstr /C:"jsdelivr" update.bat >NUL 2>&1
 if errorlevel 1 (

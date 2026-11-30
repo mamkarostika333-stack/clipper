@@ -42,6 +42,28 @@ CREATE TABLE IF NOT EXISTS fragments(
   score INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'found'
 );
+CREATE TABLE IF NOT EXISTS accounts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  platform TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  notes TEXT DEFAULT '',
+  UNIQUE(platform, name)
+);
+CREATE TABLE IF NOT EXISTS publications(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clip_id INTEGER NOT NULL REFERENCES clips(id),
+  account_id INTEGER NOT NULL REFERENCES accounts(id),
+  scheduled_at TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  error TEXT DEFAULT '',
+  remote_id TEXT DEFAULT '',
+  published_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(clip_id, account_id)
+);
 CREATE TABLE IF NOT EXISTS clips(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source_id INTEGER REFERENCES sources(id),
@@ -61,6 +83,15 @@ DEFAULT_THEMES = ["Gaming Clips", "Podcast Moments", "Creator Moments"]
 
 SOURCE_STATUSES = ["added", "pending", "analyzing", "analyzed", "processed", "error", "archived"]
 CLIP_STATUSES = ["created", "pending_review", "approved", "needs_fix", "rejected"]
+PUB_STATUSES = ["pending", "scheduled", "uploading", "published", "error", "manual"]
+PUB_STATUS_RU = {
+    "pending": "Ожидает",
+    "scheduled": "Запланировано",
+    "uploading": "Загружается",
+    "published": "Опубликовано",
+    "error": "Ошибка",
+    "manual": "Ручная публикация",
+}
 
 
 def db_path() -> Path:
@@ -328,6 +359,134 @@ def get_fragment(fragment_id: int) -> dict | None:
     con = connect()
     try:
         row = con.execute("SELECT * FROM fragments WHERE id=?", (fragment_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
+
+
+# ---------- accounts ----------
+
+def list_accounts(platform: str | None = None) -> list[dict]:
+    con = connect()
+    try:
+        if platform:
+            rows = con.execute("SELECT * FROM accounts WHERE platform=? ORDER BY id", (platform,))
+        else:
+            rows = con.execute("SELECT * FROM accounts ORDER BY id")
+        return [dict(r) for r in rows]
+    finally:
+        con.close()
+
+
+def add_account(platform: str, name: str, category: str = "") -> int | None:
+    con = connect()
+    try:
+        cur = con.execute(
+            "INSERT OR IGNORE INTO accounts(platform, name, category) VALUES(?,?,?)",
+            (platform, name, category),
+        )
+        con.commit()
+        return cur.lastrowid if cur.lastrowid else None
+    finally:
+        con.close()
+
+
+def delete_account(account_id: int) -> None:
+    con = connect()
+    try:
+        con.execute("DELETE FROM accounts WHERE id=?", (account_id,))
+        con.commit()
+    finally:
+        con.close()
+
+
+# ---------- publications ----------
+
+def enqueue_publication(clip_id: int, account_id: int, scheduled_at: str | None = None) -> int | None:
+    """Queue a clip for an account. Returns None if already queued (no double upload)."""
+    con = connect()
+    try:
+        cur = con.execute(
+            "INSERT OR IGNORE INTO publications(clip_id, account_id, scheduled_at, status)"
+            " VALUES(?,?,?,'pending')",
+            (clip_id, account_id, scheduled_at),
+        )
+        con.commit()
+        return cur.lastrowid if cur.lastrowid else None
+    finally:
+        con.close()
+
+
+def list_publications(status: str | None = None) -> list[dict]:
+    con = connect()
+    try:
+        q = (
+            "SELECT p.*, c.path AS clip_path, c.caption, c.hashtags, c.category AS clip_category,"
+            " c.fragment_id, a.platform, a.name AS account_name, a.category AS account_category"
+            " FROM publications p JOIN clips c ON c.id=p.clip_id"
+            " JOIN accounts a ON a.id=p.account_id"
+        )
+        args: tuple = ()
+        if status:
+            q += " WHERE p.status=?"
+            args = (status,)
+        q += " ORDER BY p.scheduled_at IS NULL, p.scheduled_at, p.id"
+        return [dict(r) for r in con.execute(q, args)]
+    finally:
+        con.close()
+
+
+def set_pub_status(pub_id: int, status: str, error: str = "", remote_id: str = "") -> None:
+    if status not in PUB_STATUSES:
+        raise ValueError(f"unknown publication status: {status}")
+    con = connect()
+    try:
+        if status == "published":
+            con.execute(
+                "UPDATE publications SET status=?, error='', remote_id=?, published_at=CURRENT_TIMESTAMP"
+                ", attempts=attempts+1 WHERE id=?",
+                (status, remote_id, pub_id),
+            )
+        else:
+            con.execute(
+                "UPDATE publications SET status=?, error=?, attempts=attempts+1 WHERE id=?",
+                (status, error, pub_id),
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def retry_publication(pub_id: int, scheduled_at: str | None = None) -> None:
+    con = connect()
+    try:
+        if scheduled_at is not None:
+            con.execute(
+                "UPDATE publications SET status='pending', error='', scheduled_at=? WHERE id=?",
+                (scheduled_at, pub_id),
+            )
+        else:
+            con.execute(
+                "UPDATE publications SET status='pending', error='' WHERE id=?", (pub_id,)
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def delete_publication(pub_id: int) -> None:
+    con = connect()
+    try:
+        con.execute("DELETE FROM publications WHERE id=?", (pub_id,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def get_publication(pub_id: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM publications WHERE id=?", (pub_id,)).fetchone()
         return dict(row) if row else None
     finally:
         con.close()

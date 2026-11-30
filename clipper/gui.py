@@ -1,9 +1,12 @@
-"""Source Manager GUI (Tkinter): sources library + clip review/export."""
+"""Source Manager GUI (Tkinter): sources library + clip review/export/publish."""
+import threading
 import tkinter as tk
+from datetime import datetime
+from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export as export_mod
-from . import library, store
+from . import library, publish as publish_mod, store
 from .worker import SourceWorker
 
 STATUS_RU = {
@@ -48,6 +51,8 @@ class SourceManagerApp(tk.Tk):
         tab_clips = ttk.Frame(nb)
         nb.add(tab_src, text="Исходные видео")
         nb.add(tab_clips, text="Ролики")
+        tab_pub = ttk.Frame(nb)
+        nb.add(tab_pub, text="Публикации")
 
         # ---------- tab: sources ----------
         top = ttk.Frame(tab_src)
@@ -109,6 +114,46 @@ class SourceManagerApp(tk.Tk):
         self.ctree.column("cat", width=150)
         self.ctree.column("status", width=180)
         self.ctree.pack(fill="both", expand=True, padx=8, pady=(4, 2))
+
+        # ---------- tab: publications ----------
+        ptop = ttk.Frame(tab_pub)
+        ptop.pack(fill="x", padx=8, pady=6)
+        ttk.Button(ptop, text="➕ Аккаунт YouTube", command=lambda: self.add_account_ui("youtube")).pack(side="left")
+        ttk.Button(ptop, text="➕ Аккаунт TikTok", command=lambda: self.add_account_ui("tiktok")).pack(side="left", padx=4)
+        ttk.Button(ptop, text="✅ Подключить YouTube (вход Google)", command=self.authorize_youtube).pack(side="left", padx=(20, 0))
+        ttk.Button(ptop, text="📥 Одобренные → очередь", command=self.enqueue_approved_ui).pack(side="left", padx=4)
+        ttk.Button(ptop, text="➕ Запланировать вручную", command=self.schedule_manual).pack(side="left", padx=4)
+        ttk.Button(ptop, text="▶ Опубликовать запланированные", command=self.publish_due_ui).pack(side="left", padx=(20, 0))
+        ttk.Button(ptop, text="🔁 Повторить", command=self.retry_pub).pack(side="left", padx=4)
+        ttk.Button(ptop, text="🗑 Убрать", command=self.delete_pub).pack(side="left", padx=4)
+
+        pcols = ("id", "clip", "acc", "when", "status", "err")
+        pheads = ("ID", "Клип", "Аккаунт", "Дата и время", "Статус", "Ошибка / ссылка")
+        self.ptree = ttk.Treeview(tab_pub, columns=pcols, show="headings", height=9)
+        for c, h in zip(pcols, pheads):
+            self.ptree.heading(c, text=h)
+        self.ptree.column("id", width=36, anchor="center")
+        self.ptree.column("clip", width=340)
+        self.ptree.column("acc", width=170)
+        self.ptree.column("when", width=120, anchor="center")
+        self.ptree.column("status", width=150)
+        self.ptree.column("err", width=220)
+        self.ptree.pack(fill="both", expand=True, padx=8, pady=(4, 2))
+        self.ptree.bind("<Double-1>", lambda e: self.open_pub_link())
+
+        # calendar
+        calf = ttk.LabelFrame(tab_pub, text="Календарь публикаций")
+        calf.pack(fill="x", padx=8, pady=(2, 6))
+        self.cal_month = None
+        self.canvas = tk.Canvas(calf, height=170, highlightthickness=0)
+        self.canvas.pack(fill="x", padx=6, pady=4)
+        self.canvas.bind("<Button-1>", self._cal_click)
+        cnav = ttk.Frame(calf)
+        cnav.pack(fill="x")
+        ttk.Button(cnav, text="←", width=3, command=lambda: self._cal_shift(-1)).pack(side="left", padx=4)
+        self.cal_label = ttk.Label(cnav, text="", font=("Segoe UI", 10, "bold"))
+        self.cal_label.pack(side="left", padx=8)
+        ttk.Button(cnav, text="→", width=3, command=lambda: self._cal_shift(1)).pack(side="left")
 
         self.worker = SourceWorker(on_progress=self._progress)
         self.refresh()
@@ -287,6 +332,213 @@ class SourceManagerApp(tk.Tk):
         if exported:
             messagebox.showinfo("Выгрузка", msg)
 
+    # ---------- publications actions ----------
+
+    def add_account_ui(self, platform: str):
+        name = simpledialog.askstring(
+            "Новый аккаунт",
+            f"Название аккаунта {platform} (например: Gaming - основной):",
+            parent=self,
+        )
+        if not name:
+            return
+        cat = self.category.get() or ""
+        store.add_account(platform, name.strip(), cat)
+        self.refresh()
+        self.info.config(text=f"Аккаунт {name} добавлен.")
+
+    def authorize_youtube(self):
+        accs = [a for a in store.list_accounts("youtube") if a["active"]]
+        if not accs:
+            messagebox.showinfo("Нет аккаунтов", "Сначала добавьте аккаунт YouTube.")
+            return
+        names = [a["name"] for a in accs]
+        name = names[0] if len(names) == 1 else simpledialog.askstring(
+            "Аккаунт", "Какой аккаунт подключить?\n" + "\n".join(names), parent=self)
+        if not name:
+            return
+
+        def do():
+            try:
+                from . import yt_upload
+                yt_upload.authorize(name)
+                self.after(0, lambda: self.info.config(text=f"YouTube подключён: {name} (токен сохранён)."))
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: messagebox.showerror("Ошибка авторизации", err))
+
+        threading.Thread(target=do, daemon=True).start()
+
+    def enqueue_approved_ui(self):
+        notes = publish_mod.enqueue_approved()
+        self.info.config(text="\n".join(notes[:6]))
+        self.refresh()
+
+    def schedule_manual(self):
+        clips = [c for c in store.list_clips() if c["status"] in ("approved", "pending_review")
+                 and Path(c["path"]).exists()]
+        if not clips:
+            messagebox.showinfo("Нет клипов", "Нет клипов с файлами на диске.")
+            return
+        accs = store.list_accounts()
+        if not accs:
+            messagebox.showinfo("Нет аккаунтов", "Сначала добавьте аккаунты.")
+            return
+        win = tk.Toplevel(self)
+        win.title("Запланировать публикацию")
+        win.geometry("420x230")
+        frm = ttk.Frame(win)
+        frm.pack(fill="both", expand=True, padx=10, pady=10)
+        ttk.Label(frm, text="Клип:").grid(row=0, column=0, sticky="w")
+        clip_cb = ttk.Combobox(frm, width=46, state="readonly",
+                               values=[f"#{c['id']} {Path(c['path']).name[:40]}" for c in clips])
+        clip_cb.grid(row=0, column=1, pady=3)
+        clip_cb.current(0)
+        ttk.Label(frm, text="Аккаунт:").grid(row=1, column=0, sticky="w")
+        acc_cb = ttk.Combobox(frm, width=46, state="readonly",
+                              values=[f"{a['platform']} - {a['name']}" for a in accs])
+        acc_cb.grid(row=1, column=1, pady=3)
+        acc_cb.current(0)
+        ttk.Label(frm, text="Дата (ГГГГ-ММ-ДД):").grid(row=2, column=0, sticky="w")
+        date_e = ttk.Entry(frm, width=20)
+        date_e.grid(row=2, column=1, sticky="w", pady=3)
+        date_e.insert(0, datetime.now().strftime("%Y-%m-%d"))
+        ttk.Label(frm, text="Время (ЧЧ:ММ):").grid(row=3, column=0, sticky="w")
+        time_e = ttk.Entry(frm, width=20)
+        time_e.grid(row=3, column=1, sticky="w", pady=3)
+        time_e.insert(0, "18:00")
+
+        def ok():
+            try:
+                when = f"{date_e.get().strip()} {time_e.get().strip()}"
+                datetime.strptime(when, "%Y-%m-%d %H:%M")
+            except ValueError:
+                messagebox.showerror("Ошибка", "Неверный формат даты/времени.")
+                return
+            clip = clips[clip_cb.current()]
+            acc = accs[acc_cb.current()]
+            r = store.enqueue_publication(clip["id"], acc["id"], when)
+            win.destroy()
+            self.refresh()
+            if r is None:
+                messagebox.showwarning("Дубль", "Этот клип уже запланирован для этого аккаунта.")
+            else:
+                self.info.config(text=f"Запланировано: #{r} на {when}.")
+
+        ttk.Button(frm, text="Запланировать", command=ok).grid(row=4, column=1, sticky="e", pady=10)
+
+    def publish_due_ui(self):
+        self.info.config(text="Публикую запланированные (YouTube)...")
+        def do():
+            log = publish_mod.publish_due()
+            self.after(0, lambda: self.info.config(text=" | ".join(log) if log else "Ничего к публикации (время ещё не пришло)."))
+            self.after(0, self.refresh)
+        threading.Thread(target=do, daemon=True).start()
+
+    def retry_pub(self):
+        ids = self._selected_pub_ids()
+        if not ids:
+            self.info.config(text="Выберите публикацию в таблице.")
+            return
+        for pid in ids:
+            store.retry_publication(pid)
+        self.refresh()
+        self.info.config(text=f"Возвращено в очередь: {len(ids)}.")
+
+    def delete_pub(self):
+        ids = self._selected_pub_ids()
+        if not ids:
+            self.info.config(text="Выберите публикацию в таблице.")
+            return
+        for pid in ids:
+            store.delete_publication(pid)
+        self.refresh()
+
+    def open_pub_link(self):
+        ids = self._selected_pub_ids()
+        if len(ids) != 1:
+            return
+        pub = store.get_publication(ids[0])
+        if pub and pub["remote_id"]:
+            if pub.get("platform", "").lower() == "youtube":
+                publish_mod.webbrowser_open(f"https://youtube.com/shorts/{pub['remote_id']}")
+            elif pub["remote_id"].startswith("http"):
+                publish_mod.webbrowser_open(pub["remote_id"])
+
+    def _selected_pub_ids(self) -> list[int]:
+        return [self.ptree.item(i)["values"][0] for i in self.ptree.selection()]
+
+    # ---------- calendar ----------
+
+    def _cal_shift(self, delta: int):
+        import calendar as _cal
+        if self.cal_month is None:
+            self.cal_month = (datetime.now().year, datetime.now().month)
+        y, m = self.cal_month
+        m += delta
+        if m < 1:
+            y, m = y - 1, 12
+        elif m > 12:
+            y, m = y + 1, 1
+        self.cal_month = (y, m)
+        self._draw_calendar()
+
+    def _cal_click(self, event):
+        day = None
+        for x0, y0, cwid, chgt, d in getattr(self, "_cal_days", []):
+            if x0 <= event.x < x0 + cwid and y0 <= event.y < y0 + chgt:
+                day = d
+                break
+        if not day:
+            return
+        y, m = self.cal_month
+        prefix = f"{y:04d}-{m:02d}-{day:02d}"
+        rows = [p for p in store.list_publications()
+                if (p.get("scheduled_at") or "").startswith(prefix)]
+        if not rows:
+            self.info.config(text=f"{prefix}: публикаций нет.")
+            return
+        lines = [f"#{p['id']} {p['scheduled_at'][11:16]} {p['platform']} - {p['account_name']}"
+                 f" [{store.PUB_STATUS_RU.get(p['status'], p['status'])}]" for p in rows]
+        messagebox.showinfo(prefix, "\n".join(lines))
+
+    def _draw_calendar(self):
+        import calendar as _cal
+        if self.cal_month is None:
+            self.cal_month = (datetime.now().year, datetime.now().month)
+        y, m = self.cal_month
+        ru = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+              "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+        self.cal_label.config(text=f"{ru[m - 1]} {y}")
+        cv = self.canvas
+        cv.delete("all")
+        counts: dict[str, int] = {}
+        for p in store.list_publications():
+            s = p.get("scheduled_at") or ""
+            if s:
+                counts[s[:10]] = counts.get(s[:10], 0) + 1
+        w = max(cv.winfo_width(), 700)
+        cw, ch = w / 7, 26
+        self._cal_days = []
+        for i, d in enumerate(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]):
+            cv.create_text(cw * i + cw / 2, 12, text=d, font=("Segoe UI", 9, "bold"))
+        weeks = _cal.Calendar(firstweekday=0).monthdayscalendar(y, m)
+        for r, week in enumerate(weeks):
+            for c, day in enumerate(week):
+                if not day:
+                    continue
+                x0, y0 = cw * c, 24 + r * ch
+                key = f"{y:04d}-{m:02d}-{day:02d}"
+                n = counts.get(key, 0)
+                today = key == datetime.now().strftime("%Y-%m-%d")
+                if n:
+                    cv.create_rectangle(x0 + 4, y0 + 2, x0 + cw - 4, y0 + ch - 4, fill="#dff0d8", outline="")
+                elif today:
+                    cv.create_rectangle(x0 + 4, y0 + 2, x0 + cw - 4, y0 + ch - 4, fill="#e8e8ff", outline="")
+                cv.create_text(x0 + cw / 2, y0 + ch / 2, text=str(day) + (f" ({n})" if n else ""),
+                               font=("Segoe UI", 9))
+                self._cal_days.append((x0, y0, cw, ch, day))
+
     # ---------- view ----------
 
     def refresh(self):
@@ -327,6 +579,18 @@ class SourceManagerApp(tk.Tk):
             self.src_pick.set(current)
         elif options:
             self.src_pick.current(0)
+        # publications
+        for i in self.ptree.get_children():
+            self.ptree.delete(i)
+        for r in store.list_publications():
+            status = store.PUB_STATUS_RU.get(r["status"], r["status"])
+            err = r["error"] or (f"https://youtube.com/shorts/{r['remote_id']}" if r["remote_id"] else "")
+            self.ptree.insert("", "end", values=(
+                r["id"], Path(r["clip_path"]).name, f"{r['platform']} - {r['account_name']}",
+                r["scheduled_at"] or "-", status, err[:80],
+            ))
+        self._draw_calendar()
+
         # stats line
         st = store.stats()
         self.info.config(
