@@ -274,6 +274,21 @@ def upload_video(
                             progress_cb(100)
                         return result["id"]
             except urllib.error.HTTPError as e:
+                if e.code == 308:
+                    # 308 = chunk received, keep sending (resumable protocol).
+                    # urllib raises it as an exception when no Location header.
+                    rng = e.headers.get("Range", "") if e.headers else ""
+                    acked = end + 1  # trust our own Content-Range by default
+                    if rng.startswith("bytes=") and "-" in rng:
+                        try:
+                            acked = max(acked, int(rng.rsplit("-", 1)[1]) + 1)
+                        except ValueError:
+                            pass
+                    offset = acked
+                    fh.seek(offset)
+                    if progress_cb:
+                        progress_cb(round(offset * 100 / total))
+                    continue
                 detail = e.read().decode("utf-8", "replace")[:300]
                 raise RuntimeError(f"YouTube upload error {e.code}: {detail}") from e
             offset = end + 1
