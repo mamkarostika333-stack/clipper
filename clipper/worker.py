@@ -6,7 +6,7 @@ from pathlib import Path
 from . import library, store
 from .downloader import download_video, is_url
 from .highlights import find_highlights
-from .pipeline import _load_segments, _probe_duration, resolve_webcam
+from .pipeline import _load_segments, _probe_duration, resolve_video_id, resolve_webcam
 from .transcribe import Segment, transcribe
 
 
@@ -62,7 +62,7 @@ class SourceWorker:
 
         path = Path(src)
         if video_id == "":
-            video_id = path.stem
+            video_id = resolve_video_id(str(path), "", out_path)
 
         # ---- stage 1: metadata (if unknown) + transcript ----
         if self._cancelled():
@@ -211,14 +211,15 @@ class SourceWorker:
             return
 
         out_path = Path("output")
-        video_id = Path(src).stem
-        # for URL-downloaded files (output/source.mp4) read the real video id from marker
-        marker = out_path / "source_id.txt"
-        if marker.exists():
-            video_id = marker.read_text(encoding="utf-8").strip() or video_id
+        video_id = resolve_video_id(src, "", out_path)
         out_dir = out_path / video_id
         out_dir.mkdir(parents=True, exist_ok=True)
         cache_file = out_path / f"transcript_{video_id}.json"
+        if not cache_file.exists():
+            # older runs saved the cache under the file name (transcript_source.json)
+            alt = out_path / f"transcript_{Path(src).stem}.json"
+            if alt.exists():
+                cache_file = alt
         segments = _load_segments(cache_file, src) or []
 
         webcam = resolve_webcam(src, video_id, out_path)

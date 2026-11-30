@@ -59,6 +59,18 @@ def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | 
     return segments
 
 
+def resolve_video_id(src: str, video_id: str, out_path: Path) -> str:
+    """Real video id for URL downloads (file is output/source.mp4, id is in marker)."""
+    if video_id:
+        return video_id
+    video_id = Path(src).stem
+    if Path(src).name == "source.mp4":
+        marker = out_path / "source_id.txt"
+        if marker.exists():
+            video_id = marker.read_text(encoding="utf-8").strip() or video_id
+    return video_id
+
+
 def resolve_webcam(src: str, video_id: str, out_path: Path) -> str:
     """WEBCAM_CROP from env, or auto-detect with per-video cache. Returns 'x,y,w,h' or ''."""
     webcam = os.environ.get("WEBCAM_CROP", "").strip()
