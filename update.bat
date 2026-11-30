@@ -4,6 +4,21 @@ echo ============================================
 echo  Clipper updater
 echo ============================================
 
+echo Updating updater itself...
+powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/update.bat' -OutFile 'update.bat.new'"
+if errorlevel 1 (
+    echo   failed, trying via proxy...
+    powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/update.bat' -OutFile 'update.bat.new' -Proxy 'http://127.0.0.1:10809'"
+)
+if exist update.bat.new (
+    copy /y update.bat.new update.bat >NUL
+    del update.bat.new
+    echo   updater updated. Restarting with new version...
+    call update.bat
+    exit /b 0
+)
+echo   updater update failed, continuing with current version.
+
 for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/gui.py run.bat manager.bat) do (
     echo Updating %%F ...
     powershell -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/%%F' -OutFile '%%F'"
