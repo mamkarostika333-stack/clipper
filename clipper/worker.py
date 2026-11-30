@@ -205,15 +205,23 @@ class SourceWorker:
             self.on_progress("Сначала проанализируй видео (▶ Обработать).")
             return
 
-        fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
-        if not fragments:
-            self.on_progress("Нет фрагментов для нарезки.")
-            return
-
         out_path = Path("output")
         video_id = resolve_video_id(src, "", out_path)
         out_dir = out_path / video_id
         out_dir.mkdir(parents=True, exist_ok=True)
+
+        fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+        # recovery: fragments already cut before, but the clip file was deleted - re-cut them
+        for f in store.list_fragments(source_id):
+            if f["status"] != "used":
+                continue
+            fi = f["id"]
+            name = _safe_name(f["description"] or f"clip_{fi}", fi)
+            if not (out_dir / f"{name}.mp4").exists():
+                fragments.append(f)
+        if not fragments:
+            self.on_progress("Нет фрагментов для нарезки.")
+            return
         cache_file = out_path / f"transcript_{video_id}.json"
         if not cache_file.exists():
             # older runs saved the cache under the file name (transcript_source.json)
@@ -237,7 +245,7 @@ class SourceWorker:
                 store.set_status(source_id, "analyzed")
                 self.on_progress("Нарезка остановлена.")
                 return
-            name = _safe_name(f["description"] or f"clip_{f['id']}", idx)
+            name = _safe_name(f["description"] or f"clip_{f['id']}", f["id"])  # stable name across runs
             clip_path = out_path / video_id / f"{name}.mp4"
             if clip_path.exists():
                 # file already rendered - register in DB if missing, then skip
