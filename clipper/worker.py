@@ -103,9 +103,28 @@ class SourceWorker:
         self.on_progress("ИИ ищет интересные моменты (может занять минуту)...")
         min_len = int(__import__("os").environ.get("MIN_LEN", "15"))
         max_len = int(__import__("os").environ.get("MAX_LEN", "60"))
-        clips = find_highlights(
-            segments, max_clips=10, min_len=min_len, max_len=max_len,
-        )
+        os_environ = __import__("os").environ
+        try:
+            clips = find_highlights(
+                segments, max_clips=10, min_len=min_len, max_len=max_len,
+            )
+        except RuntimeError as e:
+            if "no candidates" not in str(e):
+                raise
+            self.on_progress("Запрос не влез в лимит — повтор с мелкими кусками...")
+            saved = {k: os_environ.get(k) for k in ("CHUNK_MINUTES", "CHUNK_PARALLEL")}
+            os_environ["CHUNK_MINUTES"] = "3"
+            os_environ["CHUNK_PARALLEL"] = "1"
+            try:
+                clips = find_highlights(
+                    segments, max_clips=10, min_len=min_len, max_len=max_len,
+                )
+            finally:
+                for k, v in saved.items():
+                    if v is None:
+                        os_environ.pop(k, None)
+                    else:
+                        os_environ[k] = v
         if self._cancelled():
             store.set_status(source_id, "pending")
             return

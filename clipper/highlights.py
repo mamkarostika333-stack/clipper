@@ -326,8 +326,19 @@ def _ask_groq(prompt: str, transcript: str) -> str:
             data = _ask_groq_curl(url, api_key, _groq_body(prompt, transcript))
         elif "413" in msg or "request too large" in msg.lower():
             print("      request too large, retrying with shorter transcript...", flush=True)
-            body = _groq_body(prompt, transcript[: int(len(transcript) * 0.7)])
-            data = _groq_request(url, api_key, body)
+            last_err = e
+            for frac in (0.7, 0.4, 0.2):
+                try:
+                    data = _groq_request(url, api_key, _groq_body(prompt, transcript[: int(len(transcript) * frac)]))
+                    last_err = None
+                    break
+                except Exception as e2:
+                    m2 = str(e2)
+                    if "413" not in m2 and "too large" not in m2.lower():
+                        raise
+                    last_err = e2
+            if last_err is not None:
+                raise last_err
         else:
             raise
     content = data["choices"][0]["message"]["content"]
