@@ -46,6 +46,10 @@ def _split_text(text: str, limit: int) -> list[str]:
 
 
 def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> Path | None:
+    # subtitles follow speech exactly: cue appears when the phrase starts,
+    # ends when it ends; any pause longer than SUB_GAP breaks the cue
+    sub_gap = float(os.environ.get("SUB_GAP", "0.4"))
+    min_cue = 0.4  # avoid single-frame flashes, but never linger into silence
     cues = []
     buf_text = ""
     buf_start = None
@@ -66,7 +70,7 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
             prev_end = min(end, seg.end)
             continue
         gap = (seg.start - prev_end) if prev_end is not None else 0.0
-        if buf_text and (gap > 0.7 or len(buf_text) + len(text) > CUE_LIMIT):
+        if buf_text and (gap > sub_gap or len(buf_text) + len(text) > CUE_LIMIT):
             cues.append((buf_start, prev_end, buf_text))
             buf_text, buf_start = "", None
         buf_text = f"{buf_text} {text}".strip()
@@ -78,7 +82,7 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
 
     lines = []
     for idx, (cue_start, cue_end, text) in enumerate(cues, start=1):
-        cue_end = max(cue_end, cue_start + 0.8)
+        cue_end = max(cue_end, cue_start + min_cue)
         lines.append(
             f"{idx}\n{_fmt_ts(cue_start - start)} --> {_fmt_ts(cue_end - start)}\n{text}\n"
         )
