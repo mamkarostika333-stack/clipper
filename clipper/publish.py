@@ -186,10 +186,16 @@ def publish_due(progress_cb=None) -> list[str]:
         sched = pub.get("scheduled_at")
         if sched:
             try:
-                if datetime.strptime(sched, "%Y-%m-%d %H:%M") > now:
-                    continue
+                dt = datetime.strptime(sched, "%Y-%m-%d %H:%M")
             except ValueError:
-                pass  # unparseable timestamp - treat as due
+                dt = None
+            if dt and dt > now:
+                # upload ahead of time: YouTube stores it privately and publishes
+                # itself at publishAt - no need to keep the program open.
+                if pub.get("platform", "").lower() == "youtube" and dt <= now + timedelta(hours=24):
+                    pass
+                else:
+                    continue
         try:
             upload_one(pub["id"], progress_cb=progress_cb)
             log.append(f"#{pub['id']} {pub['account_name']}: OK")
