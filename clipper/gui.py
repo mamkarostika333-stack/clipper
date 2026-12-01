@@ -422,7 +422,7 @@ class SourceManagerApp(tk.Tk):
         ttk.Label(frm, text="Дата (ГГГГ-ММ-ДД):").grid(row=2, column=0, sticky="w")
         date_e = ttk.Entry(frm, width=20)
         date_e.grid(row=2, column=1, sticky="w", pady=3)
-        date_e.insert(0, datetime.now().strftime("%Y-%m-%d"))
+        date_e.insert(0, publish_mod._pub_now().strftime("%Y-%m-%d"))  # date in the publish timezone (MSK)
         ttk.Label(frm, text="Время (ЧЧ:ММ):").grid(row=3, column=0, sticky="w")
         time_e = ttk.Entry(frm, width=20)
         time_e.grid(row=3, column=1, sticky="w", pady=3)

@@ -18,6 +18,16 @@ from pathlib import Path
 from . import store
 
 
+def _pub_now() -> datetime:
+    """Current time in the publish timezone (PUB_TZ hours east of UTC, default 3 = MSK).
+
+    All schedule times entered by the user mean this timezone, independent of
+    the PC timezone (VPN, travel, etc.).
+    """
+    off = float(os.environ.get("PUB_TZ", "3"))
+    return datetime.utcnow() + timedelta(hours=off)
+
+
 def enqueue_approved(category: str | None = None, accounts: list[dict] | None = None,
                      start_hour: int = 18, per_day: int = 2,
                      days: int = 7) -> list[str]:
@@ -29,8 +39,8 @@ def enqueue_approved(category: str | None = None, accounts: list[dict] | None = 
     accs = accounts or store.list_accounts()
     if not accs:
         return ["Нет аккаунтов - сначала добавьте их на вкладке «Публикации»."]
-    base = datetime.now().replace(hour=start_hour, minute=0, second=0, microsecond=0)
-    if base < datetime.now():
+    base = _pub_now().replace(hour=start_hour, minute=0, second=0, microsecond=0)
+    if base < _pub_now():
         base += timedelta(days=1)
     day_slots = max(1, per_day)
     times: list[datetime] = []
@@ -133,7 +143,7 @@ def upload_one(pub_id: int, progress_cb=None) -> None:
         past = False
         if sched:
             try:
-                past = datetime.strptime(sched, "%Y-%m-%d %H:%M") <= datetime.now()
+                past = datetime.strptime(sched, "%Y-%m-%d %H:%M") <= _pub_now()
             except ValueError:
                 past = False
         try:
@@ -180,7 +190,7 @@ def webbrowser_open(url: str) -> None:
 def publish_due(progress_cb=None) -> list[str]:
     """Upload everything whose time has come (YouTube only; TikTok -> manual)."""
     log = []
-    now = datetime.now()
+    now = _pub_now()
     for pub in store.list_publications():
         if pub["status"] not in ("pending", "scheduled", "manual"):
             continue

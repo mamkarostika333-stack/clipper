@@ -189,14 +189,19 @@ def authorize(account_name: str, client_secret: Path | None = None, port: int = 
 
 
 def _iso_utc(dt_text: str) -> str:
-    """Convert 'YYYY-MM-DD HH:MM' (local) to RFC3339 UTC 'YYYY-MM-DDTHH:MM:SSZ'."""
+    """Convert 'YYYY-MM-DD HH:MM' (in the publish timezone) to RFC3339 UTC.
+
+    The publish timezone is PUB_TZ hours east of UTC (default 3 = Moscow/MSK),
+    so scheduled times mean MSK regardless of the PC timezone or VPN.
+    """
     import calendar
     import datetime as dt
     if "T" in dt_text and dt_text.endswith("Z"):
         return dt_text
     dt_text = dt_text.strip().replace("T", " ")
     local = dt.datetime.strptime(dt_text[:16], "%Y-%m-%d %H:%M")
-    ts = calendar.timegm(local.timetuple()) - time.timezone
+    off = float(os.environ.get("PUB_TZ", "3"))
+    ts = calendar.timegm(local.timetuple()) - int(off * 3600)
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
