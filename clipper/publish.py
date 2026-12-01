@@ -88,7 +88,7 @@ def clip_title(clip: dict) -> str:
     cap = re.sub(r"#\S+", "", caption)  # never put hashtags in the title
     m = re.match(r"(.+?[.!?])(\s|$)", cap.strip())  # end at . ! or ?
     first = (m.group(1) if m else cap).strip()
-    return first.rstrip(".!? \t").strip()[:90] or "Shorts"
+    return first.rstrip(". \t").strip()[:90] or "Shorts"  # keep ? and !
 
 
 def clip_description(clip: dict) -> str:
