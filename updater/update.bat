@@ -1,9 +1,10 @@
 @echo off
 cd /d "%~dp0"
 echo ============================================
-echo  Clipper updater v3 (curl + jsDelivr mirror)
+echo  Clipper updater v4 (fresh-first + cache-bust)
 echo ============================================
 set "REPO=mamkarostika333-stack/clipper"
+set "TAG=sm35"
 set "PROXY=127.0.0.1:10809"
 set /a FAILS=0
 
@@ -126,26 +127,26 @@ set /a N=0
 :dl_try
 set /a N+=1
 if exist "%DEST%.part" del "%DEST%.part" >NUL 2>&1
-rem method 1: curl direct from github raw
-curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%" 2>NUL
+rem method 1: curl direct from github raw (cache-busted)
+curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%?v=%TAG%" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 2: curl from jsDelivr CDN mirror (works in RF without proxy)
-curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.jsdelivr.net/gh/%REPO%@main/%REL%" 2>NUL
-if not errorlevel 1 goto dl_have
-rem method 2b: curl from statically.io CDN mirror (serves .bat too)
-curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.statically.io/gh/%REPO%/main/%REL%" 2>NUL
-if not errorlevel 1 goto dl_have
-rem method 3: GitHub API (no CDN cache - always the latest version)
+rem method 2: GitHub API (no CDN cache - always the latest version)
 powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ $j=Invoke-RestMethod -Uri 'https://api.github.com/repos/%REPO%/contents/%REL%'; [IO.File]::WriteAllBytes('%DEST%.part',[Convert]::FromBase64String($j.content)); exit 0 }catch{ exit 1 }" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 4: powershell direct (raw)
-powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }" 2>NUL
+rem method 3: powershell direct (raw, cache-busted)
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%?v=%TAG%' -OutFile '%DEST%.part' -TimeoutSec 60; exit 0 }catch{ exit 1 }" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 5: curl via local proxy
-curl.exe -fsSL --max-time 60 --proxy "http://%PROXY%" -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%" 2>NUL
+rem method 4: curl from jsDelivr CDN mirror (may lag behind by some hours)
+curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.jsdelivr.net/gh/%REPO%@main/%REL%?v=%TAG%" 2>NUL
 if not errorlevel 1 goto dl_have
-rem method 6: powershell via local proxy
-powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%' -OutFile '%DEST%.part' -TimeoutSec 60 -Proxy 'http://%PROXY%'; exit 0 }catch{ exit 1 }" 2>NUL
+rem method 5: curl from statically.io CDN mirror (may lag behind)
+curl.exe -fsSL --max-time 60 -o "%DEST%.part" "https://cdn.statically.io/gh/%REPO%/main/%REL%?v=%TAG%" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 6: curl via local proxy
+curl.exe -fsSL --max-time 60 --proxy "http://%PROXY%" -o "%DEST%.part" "https://raw.githubusercontent.com/%REPO%/main/%REL%?v=%TAG%" 2>NUL
+if not errorlevel 1 goto dl_have
+rem method 7: powershell via local proxy
+powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try{ Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/%REPO%/main/%REL%?v=%TAG%' -OutFile '%DEST%.part' -TimeoutSec 60 -Proxy 'http://%PROXY%'; exit 0 }catch{ exit 1 }" 2>NUL
 if not errorlevel 1 goto dl_have
 if %N% lss 2 (
     echo   all methods failed, retry %N%/2 for %REL% ...
