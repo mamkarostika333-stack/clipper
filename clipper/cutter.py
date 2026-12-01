@@ -30,13 +30,45 @@ def _fmt_ts(seconds: float) -> str:
 # max characters per subtitle cue (2-3 short words); tune via .env: CUE_LIMIT=18..42
 CUE_LIMIT = int(os.environ.get("CUE_LIMIT", "24"))
 
-# lead-in seconds before each clip so the thought starts naturally (env CUT_PAD_START)
-
-def pad_start(start: float, end: float, max_len: float | None = None) -> float:
+# lead-in before each clip so the thought starts naturally.
+# CUT_PAD_START = minimum lead-in seconds (default 6)
+# CUT_PAD_MAX   = maximum lead-in seconds (default 20)
+# CUT_PAD_PAUSE = pause in speech that ends the lead-in walk-back (default 1.5)
+# The clip starts at the beginning of the current speech block: we walk back
+# over the transcript until a real pause, so a short setup costs only its own
+# length and a long setup is covered up to CUT_PAD_MAX.
+def pad_start(start: float, end: float, max_len: float | None = None, segments=None) -> float:
     pad = float(os.environ.get("CUT_PAD_START", "6"))
+    pad_max = float(os.environ.get("CUT_PAD_MAX", "20"))
+    pause = float(os.environ.get("CUT_PAD_PAUSE", "1.5"))
     if pad <= 0:
         return start
     s = max(0.0, start - pad)
+    limit = max(0.0, start - pad_max) if pad_max > 0 else 0.0
+    if segments and pad_max > 0:
+        prev_start = None
+        for seg in reversed(segments):
+            if seg.start >= start:
+                continue  # segment is inside the clip, not before it
+            if seg.start < start < seg.end:
+                # clip starts mid-sentence: include this sentence from its beginning
+                if seg.start >= limit:
+                    s = seg.start
+                break
+            if seg.end <= start + 1e-6:
+                if prev_start is None:
+                    if seg.end >= s and seg.start >= limit:
+                        s = seg.start
+                        prev_start = seg.start
+                    else:
+                        break  # pause before clip start is already long enough
+                else:
+                    if prev_start - seg.end <= pause and seg.start >= limit:
+                        s = seg.start
+                        prev_start = seg.start
+                    else:
+                        break  # real pause = start of the speech block
+        s = max(s, limit)
     if max_len:
         s = max(s, end - max_len)  # never exceed the QC duration limit
     return s

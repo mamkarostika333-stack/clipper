@@ -282,7 +282,7 @@ class SourceWorker:
                 _write_caption_file(clip_path, f)
                 done += 1
                 continue
-            eff_start = pad_start(f["start"], f["end"], max_len=max_len)
+            eff_start = pad_start(f["start"], f["end"], max_len=max_len, segments=segments)
             srt = build_srt(segments, eff_start, f["end"], out_dir / f"{name}.srt") if segments else None
             if segments and srt is None:
                 print(f"      clip {idx}: no cues in time range {eff_start:.0f}-{f['end']:.0f} - subs skipped", flush=True)

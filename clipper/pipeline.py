@@ -152,7 +152,7 @@ def run_pipeline(
 
     def cut_one(index: int, clip: dict):
         name = _safe_name(clip["title"], index)
-        eff_start = pad_start(clip["start"], clip["end"], max_len=max_len)
+        eff_start = pad_start(clip["start"], clip["end"], max_len=max_len, segments=segments)
         srt = None
         if with_subs:
             srt = build_srt(segments, eff_start, clip["end"], out_path / f"{name}.srt")
