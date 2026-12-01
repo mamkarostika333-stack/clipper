@@ -25,7 +25,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+# upload + readonly: readonly lets us verify which channel the token belongs to
+SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 UPLOAD_URI = "https://www.googleapis.com/upload/youtube/v3/videos"
@@ -121,7 +122,13 @@ def channel_info(account_name: str) -> dict:
         with urllib.request.urlopen(req, timeout=60) as resp:
             data = json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"YouTube API error {e.code}: {e.read().decode('utf-8', 'replace')[:200]}") from e
+        detail = e.read().decode("utf-8", "replace")[:200]
+        if e.code == 403 and "scope" in detail.lower():
+            raise RuntimeError(
+                "token was issued without read access - press 'Подключить YouTube' "
+                "for this account again to grant it"
+            ) from e
+        raise RuntimeError(f"YouTube API error {e.code}: {detail}") from e
     items = data.get("items") or []
     if not items:
         raise RuntimeError("token has no YouTube channel (this Google account has no channel)")
