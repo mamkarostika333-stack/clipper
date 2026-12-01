@@ -126,9 +126,10 @@ class SourceWorker:
         min_len = int(__import__("os").environ.get("MIN_LEN", "15"))
         max_len = int(__import__("os").environ.get("MAX_LEN", "60"))
         os_environ = __import__("os").environ
+        max_clips = int(__import__("os").environ.get("MAX_CLIPS", "10"))
         try:
             clips = find_highlights(
-                segments, max_clips=10, min_len=min_len, max_len=max_len,
+                segments, max_clips=max_clips, min_len=min_len, max_len=max_len,
             )
         except RuntimeError as e:
             if "no candidates" not in str(e):
@@ -139,7 +140,7 @@ class SourceWorker:
             os_environ["CHUNK_PARALLEL"] = "1"
             try:
                 clips = find_highlights(
-                    segments, max_clips=10, min_len=min_len, max_len=max_len,
+                    segments, max_clips=max_clips, min_len=min_len, max_len=max_len,
                 )
             finally:
                 for k, v in saved.items():
@@ -211,7 +212,7 @@ class SourceWorker:
     def _generate_clips(self, source_id: int) -> None:
         import os
         import json as _json
-        from .cutter import build_srt, cut_vertical, pad_start, _safe_name
+        from .cutter import build_srt, cut_vertical, pad_start, pad_end, _safe_name
         from . import qc
 
         row = store.get_source(source_id)
@@ -271,7 +272,8 @@ class SourceWorker:
 
         total, done, failed = len(fragments), 0, 0
         print(f"      cutting {total} clips (subs: {'yes' if segments else 'NO - transcript not loaded!'}, webcam: {'yes' if webcam else 'no'})", flush=True)
-        for idx, f in enumerate(fragments, start=1):
+        prev_end = None  # end of the previous (by time) rendered clip - clips must not share content
+        for idx, f in enumerate(sorted(fragments, key=lambda x: (x["start"], x["id"])), start=1):
             if self._cancelled():
                 store.set_status(source_id, "analyzed")
                 self.on_progress("Нарезка остановлена.")
@@ -291,11 +293,21 @@ class SourceWorker:
                 done += 1
                 continue
             eff_start = pad_start(f["start"], f["end"], max_len=max_len, segments=segments)
-            srt = build_srt(segments, eff_start, f["end"], out_dir / f"{name}.srt") if segments else None
+            # lead-in must not reach into the previous clip's content
+            if prev_end is not None and eff_start < prev_end:
+                if f["end"] - prev_end >= min_len:
+                    eff_start = prev_end
+                else:
+                    prev_end = f["end"]
+                    done += 1
+                    continue  # fragment sits inside the previous clip - skip
+            eff_end = pad_end(f["end"], segments, max_end=eff_start + max_len)
+            prev_end = eff_end
+            srt = build_srt(segments, eff_start, eff_end, out_dir / f"{name}.srt") if segments else None
             if segments and srt is None:
-                print(f"      clip {idx}: no cues in time range {eff_start:.0f}-{f['end']:.0f} - subs skipped", flush=True)
+                print(f"      clip {idx}: no cues in time range {eff_start:.0f}-{eff_end:.0f} - subs skipped", flush=True)
             try:
-                cut_vertical(src, clip_path, eff_start, f["end"], srt)
+                cut_vertical(src, clip_path, eff_start, eff_end, srt)
             except Exception as e:
                 failed += 1
                 self.on_progress(f"Клип {idx}/{total} не удался: {str(e)[:120]}")

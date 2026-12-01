@@ -590,7 +590,7 @@ def find_highlights(
         clips = _parse_raw(raw, min_len, max_len, max_clips)
     except Exception:
         clips = candidates
-    strong = [c for c in clips if c.get("score", 8) >= 7]
+    strong = [c for c in clips if c.get("score", 8) >= int(os.environ.get("MIN_SCORE", "7"))]
     if strong:
         clips = strong
     return _drop_overlaps(clips)[:max_clips]

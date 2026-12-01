@@ -74,6 +74,40 @@ def pad_start(start: float, end: float, max_len: float | None = None, segments=N
     return s
 
 
+def pad_end(end: float, segments=None, max_end: float | None = None) -> float:
+    """Extend the clip end forward to the end of the current speech block, so
+    the clip doesn't stop mid-sentence (env CUT_PAD_END = max extra seconds,
+    default 5; 0 = off). max_end = absolute time limit (e.g. start + MAX_LEN)."""
+    extra_max = float(os.environ.get("CUT_PAD_END", "5"))
+    if not segments or extra_max <= 0:
+        return end
+    pause = float(os.environ.get("CUT_PAD_PAUSE", "1.5"))
+    limit = end + extra_max
+    if max_end:
+        limit = min(limit, max_end)
+    cur = end
+    started = False
+    for seg in segments:
+        if seg.end <= end + 1e-6:
+            continue
+        if not started:
+            if seg.start <= end:  # the clip end cuts inside this sentence
+                cur = min(seg.end, limit)
+                started = True
+                if cur >= limit:
+                    break
+            else:
+                break  # the clip ends in silence - nothing to finish
+        else:
+            if seg.start - cur <= pause and seg.start < limit:
+                cur = min(seg.end, limit)
+                if cur >= limit:
+                    break
+            else:
+                break  # the thought is finished (pause or limit reached)
+    return max(end, cur)
+
+
 def _split_text(text: str, limit: int) -> list[str]:
     words = text.split()
     chunks: list[str] = []
