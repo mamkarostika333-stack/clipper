@@ -15,7 +15,7 @@ Rules:
 - Each clip must be between {min_len} and {max_len} seconds long.
 - Clips must not overlap.
 - Prefer moments with strong emotion, punchlines, big plays, hot takes or a clear story arc.
-- A clip should start a couple of seconds before the key moment and end after it.
+- Start the clip where the THOUGHT begins, not where the punchline lands: include the necessary setup/lead-in inside the fragment. If the payoff depends on something said earlier, move the start back so the clip is fully understandable on its own. End when the thought is finished, do not cut it mid-sentence.
 Quality bar (very important):
 - A clip must be understandable WITHOUT the rest of the stream: a self-contained joke, story, argument or big play.
 - Skip silence, background gameplay without interesting speech, inside jokes that need earlier context, filler talk and reactions to things not explained in the clip.

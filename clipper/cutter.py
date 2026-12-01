@@ -30,6 +30,17 @@ def _fmt_ts(seconds: float) -> str:
 # max characters per subtitle cue (2-3 short words); tune via .env: CUE_LIMIT=18..42
 CUE_LIMIT = int(os.environ.get("CUE_LIMIT", "24"))
 
+# lead-in seconds before each clip so the thought starts naturally (env CUT_PAD_START)
+
+def pad_start(start: float, end: float, max_len: float | None = None) -> float:
+    pad = float(os.environ.get("CUT_PAD_START", "6"))
+    if pad <= 0:
+        return start
+    s = max(0.0, start - pad)
+    if max_len:
+        s = max(s, end - max_len)  # never exceed the QC duration limit
+    return s
+
 
 def _split_text(text: str, limit: int) -> list[str]:
     words = text.split()

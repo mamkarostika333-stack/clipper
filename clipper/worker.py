@@ -203,7 +203,7 @@ class SourceWorker:
     def _generate_clips(self, source_id: int) -> None:
         import os
         import json as _json
-        from .cutter import build_srt, cut_vertical, _safe_name
+        from .cutter import build_srt, cut_vertical, pad_start, _safe_name
         from . import qc
 
         row = store.get_source(source_id)
@@ -282,11 +282,12 @@ class SourceWorker:
                 _write_caption_file(clip_path, f)
                 done += 1
                 continue
-            srt = build_srt(segments, f["start"], f["end"], out_dir / f"{name}.srt") if segments else None
+            eff_start = pad_start(f["start"], f["end"], max_len=max_len)
+            srt = build_srt(segments, eff_start, f["end"], out_dir / f"{name}.srt") if segments else None
             if segments and srt is None:
-                print(f"      clip {idx}: no cues in time range {f['start']:.0f}-{f['end']:.0f} - subs skipped", flush=True)
+                print(f"      clip {idx}: no cues in time range {eff_start:.0f}-{f['end']:.0f} - subs skipped", flush=True)
             try:
-                cut_vertical(src, clip_path, f["start"], f["end"], srt)
+                cut_vertical(src, clip_path, eff_start, f["end"], srt)
             except Exception as e:
                 failed += 1
                 self.on_progress(f"Клип {idx}/{total} не удался: {str(e)[:120]}")

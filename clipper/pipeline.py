@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .cutter import build_srt, cut_vertical, detect_webcam, find_banner, _safe_name
+from .cutter import build_srt, cut_vertical, detect_webcam, find_banner, pad_start, _safe_name
 from .downloader import download_video, is_url
 from .highlights import find_highlights
 from .library import ffprobe as _ffprobe_bin
@@ -152,10 +152,11 @@ def run_pipeline(
 
     def cut_one(index: int, clip: dict):
         name = _safe_name(clip["title"], index)
+        eff_start = pad_start(clip["start"], clip["end"], max_len=max_len)
         srt = None
         if with_subs:
-            srt = build_srt(segments, clip["start"], clip["end"], out_path / f"{name}.srt")
-        out_file = cut_vertical(src, out_path / f"{name}.mp4", clip["start"], clip["end"], srt)
+            srt = build_srt(segments, eff_start, clip["end"], out_path / f"{name}.srt")
+        out_file = cut_vertical(src, out_path / f"{name}.mp4", eff_start, clip["end"], srt)
         return index, clip, out_file
 
     results = []
