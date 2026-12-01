@@ -8,6 +8,7 @@ Nothing is faked - statuses and scheduling are real, only the final upload
 is done by the user in the browser.
 """
 import os
+import re
 import subprocess
 import sys
 import time
@@ -77,17 +78,17 @@ def enqueue_approved(category: str | None = None, accounts: list[dict] | None = 
 
 
 def clip_title(clip: dict) -> str:
-    """A short title from the AI caption (first sentence, <=90 chars)."""
+    """A short title from the AI caption (first sentence, <=90 chars, no hashtags)."""
     caption = (clip.get("caption") or "").strip()
     if not caption:
         frag = None
         if clip.get("fragment_id"):
             frag = store.get_fragment(clip["fragment_id"])
         caption = (frag or {}).get("description", "") or Path(clip.get("clip_path") or clip.get("path", "")).stem
-    first = caption.split(". ")[0].strip()
-    if not first:
-        first = caption
-    return first.rstrip(".!").strip()[:90] or "Shorts"
+    cap = re.sub(r"#\S+", "", caption)  # never put hashtags in the title
+    m = re.match(r"(.+?[.!?])(\s|$)", cap.strip())  # end at . ! or ?
+    first = (m.group(1) if m else cap).strip()
+    return first.rstrip(".!? \t").strip()[:90] or "Shorts"
 
 
 def clip_description(clip: dict) -> str:
