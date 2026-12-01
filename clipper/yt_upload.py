@@ -19,6 +19,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -28,6 +29,7 @@ SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 UPLOAD_URI = "https://www.googleapis.com/upload/youtube/v3/videos"
+CHANNELS_URI = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
 CHUNK = 8 * 1024 * 1024  # 8 MB per resumable chunk
 
 
@@ -93,6 +95,38 @@ def authorized(account_name: str) -> bool:
         return bool(tok.get("refresh_token"))
     except Exception:
         return False
+
+
+def forget(account_name: str) -> None:
+    """Delete the stored OAuth token (used when re-linking an account)."""
+    tp = _token_path(account_name)
+    if tp.exists():
+        tp.unlink()
+
+
+def channel_info(account_name: str) -> dict:
+    """Ask YouTube which channel the stored token ACTUALLY belongs to.
+
+    Returns {"id", "title"}. Catches the classic mistake: two YouTube
+    channels on one Google account - picking an email in OAuth does not
+    pick the CHANNEL; Google may silently issue the token for the other
+    (default/brand) channel.
+    """
+    secret_path = _client_secret_path(account_name)
+    if not secret_path:
+        raise RuntimeError("no OAuth client secret for this account")
+    access = _valid_access_token(account_name, _load_secret(secret_path))
+    req = urllib.request.Request(CHANNELS_URI, headers={"Authorization": f"Bearer {access}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"YouTube API error {e.code}: {e.read().decode('utf-8', 'replace')[:200]}") from e
+    items = data.get("items") or []
+    if not items:
+        raise RuntimeError("token has no YouTube channel (this Google account has no channel)")
+    it = items[0]
+    return {"id": it["id"], "title": it.get("snippet", {}).get("title", "?")}
 
 
 def _refresh(account_name: str, secret: dict, refresh_token: str) -> dict:

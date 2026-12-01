@@ -133,6 +133,7 @@ class SourceManagerApp(tk.Tk):
         ttk.Label(atop, text="Аккаунты:").pack(side="left")
         ttk.Button(atop, text="🗑 Удалить аккаунт", command=self.delete_account_ui).pack(side="left", padx=8)
         ttk.Button(atop, text="🏷 Тематика аккаунта", command=self.account_category_ui).pack(side="left")
+        ttk.Button(atop, text="👤 Канал токена?", command=self.channel_check_ui).pack(side="left", padx=4)
         acols = ("aid", "aplatform", "aname", "acat", "atoken")
         aheads = ("ID", "Платформа", "Название", "Тематика", "Авторизация")
         self.atree = ttk.Treeview(tab_pub, columns=acols, show="headings", height=3)
@@ -382,10 +383,46 @@ class SourceManagerApp(tk.Tk):
             try:
                 from . import yt_upload
                 yt_upload.authorize(name)
-                self.after(0, lambda: self.info.config(text=f"YouTube подключён: {name} (токен сохранён)."))
+                real = yt_upload.channel_info(name)
+                if real["title"].strip().lower() != name.strip().lower():
+                    msg = (f"ВНИМАНИЕ! Google выдал токен для канала '{real['title']}', "
+                           f"а не для '{name}'!\n\nЭто происходит, когда у одного Google-аккаунта "
+                           "несколько каналов: выбор ПОЧТЫ в окне входа не выбирает КАНАЛ.\n"
+                           "При следующем входе на странице 'Выберите канал' укажи нужный канал.")
+                    self.after(0, lambda: messagebox.showwarning("Токен другого канала", msg))
+                    self.after(0, lambda: self.info.config(
+                        text=f"{name}: токен принадлежит каналу '{real['title']}' — это НЕ тот канал!"))
+                else:
+                    self.after(0, lambda: self.info.config(
+                        text=f"YouTube подключён: {name} (канал подтверждён: {real['title']})."))
             except Exception as e:
                 err = str(e)
                 self.after(0, lambda: messagebox.showerror("Ошибка авторизации", err))
+
+        threading.Thread(target=do, daemon=True).start()
+
+    def channel_check_ui(self):
+        ids = self._selected_account_ids()
+        if len(ids) != 1:
+            self.info.config(text="Выбери ОДИН YouTube-аккаунт в списке выше.")
+            return
+        acc = next((a for a in store.list_accounts() if a["id"] == ids[0]), None)
+        if not acc:
+            return
+        name = acc["name"]
+
+        def do():
+            try:
+                real = yt_mod.channel_info(name)
+                ok = real["title"].strip().lower() == name.strip().lower()
+                msg = (f"Аккаунт в программе: {name}\nТокен реально указывает на канал: {real['title']}\n\n"
+                       + ("Совпадают — всё правильно." if ok else
+                          "НЕ СОВПАДАЮТ! Загрузки пойдут на другой канал. "
+                          "Удали аккаунт, затем при входе в Google выбери правильный канал."))
+                self.after(0, lambda: messagebox.showinfo("Проверка канала", msg))
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: messagebox.showerror("Проверка канала", err))
 
         threading.Thread(target=do, daemon=True).start()
 
@@ -495,9 +532,15 @@ class SourceManagerApp(tk.Tk):
         ):
             return
         for aid in ids:
+            acc = next((a for a in store.list_accounts() if a["id"] == aid), None)
             store.delete_account(aid)
+            if acc:
+                try:
+                    yt_mod.forget(acc["name"])  # drop the OAuth token too
+                except Exception:
+                    pass
         self.refresh()
-        self.info.config(text=f"Удалено аккаунтов: {len(ids)}.")
+        self.info.config(text=f"Удалено аккаунтов: {len(ids)} (токены тоже удалены).")
 
     def account_category_ui(self):
         ids = self._selected_account_ids()
