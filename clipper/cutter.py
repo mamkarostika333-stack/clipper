@@ -27,7 +27,8 @@ def _fmt_ts(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-CUE_LIMIT = 42
+# max characters per subtitle cue (2-3 short words); tune via .env: CUE_LIMIT=18..42
+CUE_LIMIT = int(os.environ.get("CUE_LIMIT", "24"))
 
 
 def _split_text(text: str, limit: int) -> list[str]:
@@ -61,6 +62,10 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
         text = seg.text.strip()
         if not text:
             continue
+        gap = (seg.start - prev_end) if prev_end is not None else 0.0
+        if buf_text and (gap > sub_gap or len(buf_text) + len(text) > CUE_LIMIT):
+            cues.append((buf_start, prev_end, buf_text))
+            buf_text, buf_start = "", None
         if not buf_text and len(text) > CUE_LIMIT:
             parts = _split_text(text, CUE_LIMIT)
             duration = max(0.5, min(end, seg.end) - max(start, seg.start))
@@ -69,10 +74,6 @@ def build_srt(segments: list[Segment], start: float, end: float, path: Path) -> 
                 cues.append((max(start, seg.start) + step * j, max(start, seg.start) + step * (j + 1), part))
             prev_end = min(end, seg.end)
             continue
-        gap = (seg.start - prev_end) if prev_end is not None else 0.0
-        if buf_text and (gap > sub_gap or len(buf_text) + len(text) > CUE_LIMIT):
-            cues.append((buf_start, prev_end, buf_text))
-            buf_text, buf_start = "", None
         buf_text = f"{buf_text} {text}".strip()
         if buf_start is None:
             buf_start = max(start, seg.start)
