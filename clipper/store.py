@@ -331,6 +331,23 @@ def set_clip_status(clip_id: int, status: str) -> None:
     con = connect()
     try:
         con.execute("UPDATE clips SET status=? WHERE id=?", (status, clip_id))
+        if status == "approved":
+            # a clip without its own theme inherits the source's theme on approval,
+            # so the queue puts it on the right accounts instead of every account
+            con.execute(
+                "UPDATE clips SET category=(SELECT category FROM sources WHERE sources.id=clips.source_id) "
+                "WHERE id=? AND (category IS NULL OR category='')",
+                (clip_id,),
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def set_clip_category(clip_id: int, category: str) -> None:
+    con = connect()
+    try:
+        con.execute("UPDATE clips SET category=? WHERE id=?", (category, clip_id))
         con.commit()
     finally:
         con.close()

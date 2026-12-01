@@ -98,6 +98,7 @@ class SourceManagerApp(tk.Tk):
 
         ttk.Button(ctop, text="Одобрить", command=lambda: self.set_clip_status_ui("approved")).pack(side="left", padx=(20, 0))
         ttk.Button(ctop, text="Отклонить", command=lambda: self.set_clip_status_ui("rejected")).pack(side="left", padx=4)
+        ttk.Button(ctop, text="🏷 Тематика клипа", command=self.clip_category_ui).pack(side="left", padx=4)
         ttk.Button(ctop, text="📋 Описание", command=self.show_caption).pack(side="left", padx=4)
         ttk.Button(ctop, text="Выгрузить одобренные → publish", command=self.export_approved).pack(side="left", padx=(20, 0))
         ttk.Button(ctop, text="🗑 Удалить из списка", command=self.delete_clips).pack(side="left", padx=4)
@@ -520,6 +521,29 @@ class SourceManagerApp(tk.Tk):
             win.destroy()
             self.refresh()
             self.info.config(text="Тематика аккаунта обновлена.")
+
+        ttk.Button(win, text="OK", command=ok).pack(pady=(4, 10))
+
+    def clip_category_ui(self):
+        ids = self._selected_clip_ids()
+        if not ids:
+            self.info.config(text="Выберите клипы в таблице (Ctrl+клик — несколько).")
+            return
+        win = tk.Toplevel(self)
+        win.title("Тематика клипа")
+        win.transient(self)
+        win.grab_set()
+        ttk.Label(win, text=f"Клипов выбрано: {len(ids)}").pack(padx=10, pady=(10, 2))
+        cb = ttk.Combobox(win, values=store.DEFAULT_THEMES, state="readonly", width=24)
+        cb.current(0)
+        cb.pack(padx=10, pady=4)
+
+        def ok():
+            for cid in ids:
+                store.set_clip_category(cid, cb.get())
+            win.destroy()
+            self.refresh()
+            self.info.config(text="Тематика клипов обновлена.")
 
         ttk.Button(win, text="OK", command=ok).pack(pady=(4, 10))
 

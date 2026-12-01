@@ -168,7 +168,15 @@ class SourceWorker:
             con_count += 1
 
         store.set_status(source_id, "analyzed")
-        self.on_progress(f"Готово: найдено фрагментов {len(clips)} (новых: {con_count}).")
+        self.on_progress(f"Найдено фрагментов: {len(clips)} (новых: {con_count}) — нарезаю клипы...")
+        # auto-cut right after analysis (env AUTO_CUT=0 to disable)
+        if __import__("os").environ.get("AUTO_CUT", "1") != "0":
+            try:
+                self._generate_clips(source_id)  # same thread: busy lock is already held
+            except Exception as e:
+                msg = str(e)[:300]
+                store.set_status(source_id, "error", msg)
+                self.on_progress(f"Ошибка нарезки: {msg[:160]}")
 
     def start(self, source_id: int) -> threading.Thread:
         t = threading.Thread(target=self.process, args=(source_id,), daemon=True)
