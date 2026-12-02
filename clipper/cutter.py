@@ -300,6 +300,41 @@ def _banner_specs(width: int, height: int, wc_h: int | None):
     return path, bw, y
 
 
+def _banner_windows(dur: float) -> list[tuple[float, float]]:
+    """Time windows when the banner is visible, [(start, end), ...].
+
+    BANNER_AT (default '10,mid'): comma list of start times in seconds;
+    'mid' = a bit past the middle (60% of the clip). BANNER_DUR (default 3)
+    is how long each appearance lasts. BANNER_AT=0 -> old behavior: the
+    banner is visible for the whole clip.
+    """
+    spec = os.environ.get("BANNER_AT", "10,mid").strip().strip('"').lower()
+    if not spec or spec in ("0", "all", "none", "off"):
+        return []  # always visible (previous behavior)
+    bdur = float(os.environ.get("BANNER_DUR", "3"))
+    out: list[tuple[float, float]] = []
+    for part in spec.replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if part in ("mid", "middle"):
+            t = dur * 0.6
+        elif part == "end":
+            t = dur - bdur
+        else:
+            try:
+                t = float(part)
+            except ValueError:
+                continue
+        if dur <= 0 or bdur <= 0:
+            continue
+        t = max(0.0, min(t, dur - 0.5))
+        b = min(t + bdur, dur)
+        if b - t > 0.2:
+            out.append((t, b))
+    return out
+
+
 def cut_vertical(
     src: str,
     out_path: Path,
@@ -338,7 +373,12 @@ def cut_vertical(
         if key and key != "none":
             bann += f",colorkey={key}:0.15:0.10"
         filters.append(bann + "[bann]")
-        filters.append(f"[vpre][bann]overlay=(W-w)/2:{by},format=yuv420p")
+        ov = f"[vpre][bann]overlay=(W-w)/2:{by}"
+        wins = _banner_windows(end - start)
+        if wins:
+            en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in wins)
+            ov += f":enable='{en}'"
+        filters.append(ov + ",format=yuv420p")
     else:
         filters.append("[vpre]format=yuv420p")
     banner_is_video = bool(banner and banner[0].lower().endswith(BANNER_VIDEO_EXT))

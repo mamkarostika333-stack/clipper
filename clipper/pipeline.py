@@ -123,7 +123,9 @@ def run_pipeline(
     banner = find_banner()
     if banner:
         pos = os.environ.get("BANNER_POS", "bottom").strip().lower()
-        print(f"[0/3] Banner overlay enabled ({banner}, pos={pos}, width={os.environ.get('BANNER_WIDTH', '60')}%)")
+        at = os.environ.get("BANNER_AT", "10,mid").strip()
+        sched = "whole clip" if not at or at == "0" else f"at {at}s"
+        print(f"[0/3] Banner overlay enabled ({banner}, pos={pos}, width={os.environ.get('BANNER_WIDTH', '60')}%, {sched})")
 
     segments = _load_segments(cache_file, src)
     if segments:
