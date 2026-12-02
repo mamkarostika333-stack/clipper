@@ -4,7 +4,7 @@ echo ============================================
 echo  Clipper updater v4 (fresh-first + cache-bust)
 echo ============================================
 set "REPO=mamkarostika333-stack/clipper"
-set "TAG=sm35"
+set "TAG=sm36"
 set "PROXY=127.0.0.1:10809"
 set /a FAILS=0
 
@@ -50,12 +50,12 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm35" clipper\cli.py >NUL 2>&1
+findstr /C:"sm36" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm35, download it manually via browser:
+    echo WARNING: cli.py is older than sm36, download it manually via browser:
     echo https://raw.githubusercontent.com/%REPO%/main/clipper/cli.py
 ) else (
-    echo cli.py build sm35: OK
+    echo cli.py build sm36: OK
 )
 findstr /C:"SourceManagerApp" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (

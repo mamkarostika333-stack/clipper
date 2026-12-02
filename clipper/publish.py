@@ -1,11 +1,12 @@
-"""Publication queue: approved clips -> accounts (YouTube auto via API, TikTok manual).
+"""Publication queue: approved clips -> accounts.
 
 YouTube: official YouTube Data API v3 (see yt_upload.py).
-TikTok: the official Content Posting API requires a TikTok developer app audit
-(months of approval), so TikTok accounts run in manual-queue mode: the app
-copies title/description/hashtags to the clipboard and opens tiktok.com/upload.
-Nothing is faked - statuses and scheduling are real, only the final upload
-is done by the user in the browser.
+TikTok: official Content Posting API (see tt_upload.py) when the account is
+linked (TikTok login, token in %LOCALAPPDATA%/clipper/tokens); before the
+developer-app audit TikTok only allows SELF_ONLY (private) posts or drafts.
+Accounts without a TikTok token run in manual-queue mode: the app copies
+title/description/hashtags to the clipboard and opens tiktok.com/upload.
+Nothing is faked - statuses and scheduling are real.
 """
 import os
 import re
@@ -161,10 +162,26 @@ def upload_one(pub_id: int, progress_cb=None) -> None:
             store.set_pub_status(pub_id, "error", error=str(e)[:400])
             raise
     else:
-        # TikTok - manual queue; prepare clipboard + open the upload page
-        store.set_pub_status(pub_id, "manual", error="")
-        _prepare_manual(clip)
-        return
+        # TikTok: with the official app link - real upload (SELF_ONLY/draft,
+        # see tt_upload.py); without a token - manual queue as before.
+        from . import tt_upload
+        if tt_upload.authorized(acc["name"]):
+            store.set_pub_status(pub_id, "uploading")
+            try:
+                pid = tt_upload.upload_video(
+                    acc["name"], file_path,
+                    title=clip_title(clip),
+                    tags=clip_tags(clip),
+                    progress_cb=progress_cb,
+                )
+                store.set_pub_status(pub_id, "published", remote_id=pid)
+            except Exception as e:
+                store.set_pub_status(pub_id, "error", error=str(e)[:400])
+                raise
+        else:
+            store.set_pub_status(pub_id, "manual", error="")
+            _prepare_manual(clip)
+            return
 
 
 def _prepare_manual(clip: dict) -> None:

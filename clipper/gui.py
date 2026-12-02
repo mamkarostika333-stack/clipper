@@ -6,7 +6,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export as export_mod
-from . import library, publish as publish_mod, store, yt_upload as yt_mod
+from . import library, publish as publish_mod, store, tt_upload as tt_mod, yt_upload as yt_mod
 from .worker import SourceWorker
 
 STATUS_RU = {
@@ -122,6 +122,7 @@ class SourceManagerApp(tk.Tk):
         ttk.Button(ptop, text="➕ Аккаунт YouTube", command=lambda: self.add_account_ui("youtube")).pack(side="left")
         ttk.Button(ptop, text="➕ Аккаунт TikTok", command=lambda: self.add_account_ui("tiktok")).pack(side="left", padx=4)
         ttk.Button(ptop, text="✅ Подключить YouTube (вход Google)", command=self.authorize_youtube).pack(side="left", padx=(20, 0))
+        ttk.Button(ptop, text="🎵 Подключить TikTok (вход TikTok)", command=self.authorize_tiktok).pack(side="left", padx=4)
         ttk.Button(ptop, text="📥 Одобренные → очередь", command=self.enqueue_approved_ui).pack(side="left", padx=4)
         ttk.Button(ptop, text="➕ Запланировать вручную", command=self.schedule_manual).pack(side="left", padx=4)
         ttk.Button(ptop, text="▶ Опубликовать запланированные", command=self.publish_due_ui).pack(side="left", padx=(20, 0))
@@ -401,6 +402,35 @@ class SourceManagerApp(tk.Tk):
 
         threading.Thread(target=do, daemon=True).start()
 
+    def authorize_tiktok(self):
+        accs = [a for a in store.list_accounts("tiktok") if a["active"]]
+        if not accs:
+            messagebox.showinfo("Нет аккаунтов", "Сначала добавь аккаунт TikTok (кнопка «➕ Аккаунт TikTok»).")
+            return
+        names = [a["name"] for a in accs]
+        name = names[0] if len(names) == 1 else simpledialog.askstring(
+            "Аккаунт", "Какой аккаунт TikTok подключить?\n" + "\n".join(names), parent=self)
+        if not name:
+            return
+
+        def do():
+            try:
+                tt_mod.authorize(name)
+                real = tt_mod.user_info(name)
+                self.after(0, lambda: self.info.config(
+                    text=f"TikTok подключён: {name} (аккаунт TikTok: {real['display_name']})."
+                         " Клипы будут грузиться приватно (SELF_ONLY) до аудита приложения."))
+                self.after(0, lambda: messagebox.showinfo(
+                    "TikTok подключён",
+                    f"Аккаунт TikTok: {real['display_name']}\n\n"
+                    "До проверки приложения TikTok грузит видео ПРИВАТНО (видно только тебе) - "
+                    "это ограничение TikTok, после аудита будет полная автопубликация."))
+            except Exception as e:
+                err = str(e)
+                self.after(0, lambda: messagebox.showerror("Ошибка входа TikTok", err))
+
+        threading.Thread(target=do, daemon=True).start()
+
     def channel_check_ui(self):
         ids = self._selected_account_ids()
         if len(ids) != 1:
@@ -539,6 +569,11 @@ class SourceManagerApp(tk.Tk):
                     yt_mod.forget(acc["name"])  # drop the OAuth token too
                 except Exception:
                     pass
+                if (acc.get("platform") or "").lower() == "tiktok":
+                    try:
+                        tt_mod.forget(acc["name"])
+                    except Exception:
+                        pass
         self.refresh()
         self.info.config(text=f"Удалено аккаунтов: {len(ids)} (токены тоже удалены).")
 
@@ -731,6 +766,8 @@ class SourceManagerApp(tk.Tk):
             tok = "-"
             if a["platform"].lower() == "youtube":
                 tok = "да" if yt_mod.token_file(a["name"]).exists() else "нет"
+            elif a["platform"].lower() == "tiktok":
+                tok = "да" if tt_mod.token_file(a["name"]).exists() else "нет"
             self.atree.insert("", "end", values=(
                 a["id"], a["platform"], a["name"], a["category"] or "", tok,
             ))
