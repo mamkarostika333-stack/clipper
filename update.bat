@@ -30,7 +30,7 @@ if exist update.bat.new (
 )
 :updater_done
 
-for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py clipper/yt_upload.py clipper/publish.py run.bat manager.bat install_ffmpeg.bat) do (
+for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/downloader.py clipper/cli.py clipper/transcribe.py clipper/store.py clipper/library.py clipper/worker.py clipper/qc.py clipper/export.py clipper/gui.py clipper/yt_upload.py clipper/tt_upload.py clipper/publish.py run.bat manager.bat install_ffmpeg.bat) do (
     call :dl %%F
 )
 
@@ -91,6 +91,13 @@ if errorlevel 1 (
     echo https://raw.githubusercontent.com/%REPO%/main/clipper/yt_upload.py
 ) else (
     echo yt_upload.py: OK
+)
+findstr /C:"FILE_UPLOAD" clipper\tt_upload.py >NUL 2>&1
+if errorlevel 1 (
+    echo WARNING: tt_upload.py MISSING, download it manually via browser:
+    echo https://raw.githubusercontent.com/%REPO%/main/clipper/tt_upload.py
+) else (
+    echo tt_upload.py: OK
 )
 findstr /C:"enqueue_approved" clipper\publish.py >NUL 2>&1
 if errorlevel 1 (
