@@ -275,16 +275,55 @@ class SourceManagerApp(tk.Tk):
 
     # ---------- clips actions ----------
 
+    def _clip_capacity(self, sid: int):
+        """(сколько уже найдено фрагментов, [примерные длины клипов])"""
+        import os
+        max_len = int(os.environ.get("MAX_LEN", "60"))
+        frs = [f for f in store.list_fragments(sid)
+               if f["status"] in ("found", "used")]
+        lens = [min(max_len, (f["end"] - f["start"]) + 11) for f in frs]
+        return frs, lens
+
     def generate_selected(self):
+        import os
         val = self.src_pick.get()
         if not val:
             self.info.config(text="Выберите источник в списке (вкладка Ролики).")
             return
         sid = int(val.split(" | ")[0])
+        frs, lens = self._clip_capacity(sid)
+        if not frs:
+            if not messagebox.askyesno(
+                "Создать клипы",
+                "Фрагментов пока нет - сначала нажми «Обработать» (программа проанализирует видео и найдёт моменты).\n\nНарезать всё равно? (скорее всего найдётся 0 клипов)",
+                parent=self,
+            ):
+                return
+            want = None
+        else:
+            lo, hi = int(min(lens)), int(max(lens))
+            avg = int(sum(lens) / len(lens))
+            msg = (f"Найдено фрагментов: {len(frs)} - столько клипов уже можно нарезать.\n"
+                   f"Примерная длина клипов: от {lo} до {hi} сек (в среднем ~{avg} сек).\n\n"
+                   f"Сколько клипов сделать? (Enter или пусто = все {len(frs)})\n"
+                   f"Если ввести число БОЛЬШЕ {len(frs)} - ИИ поищет новые моменты\n"
+                   f"(это отдельный анализ, займёт время).")
+            ans = simpledialog.askstring("Сколько клипов", msg, parent=self)
+            if ans is None:
+                return  # Cancel - do nothing
+            ans = ans.strip()
+            if not ans:
+                want = None
+            else:
+                try:
+                    want = max(1, int(ans))
+                except ValueError:
+                    self.info.config(text="Не понял число - нарезаю все найденные.")
+                    want = None
         self.worker.cancel_event.clear()
         self.process_btn.config(state="disabled")
         self.cancel_btn.config(state="normal")
-        self.worker.generate_clips_async(sid)
+        self.worker.generate_clips_async(sid, want=want)
         self._watch()
 
     def set_clip_status_ui(self, status: str):

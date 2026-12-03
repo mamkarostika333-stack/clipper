@@ -190,18 +190,18 @@ class SourceWorker:
 
     # ---------- clip generation (stage: fragments -> vertical clips) ----------
 
-    def generate_clips_async(self, source_id: int) -> threading.Thread:
-        t = threading.Thread(target=self.generate_clips, args=(source_id,), daemon=True)
+    def generate_clips_async(self, source_id: int, want: int | None = None) -> threading.Thread:
+        t = threading.Thread(target=self.generate_clips, args=(source_id, want), daemon=True)
         t.start()
         return t
 
-    def generate_clips(self, source_id: int) -> None:
+    def generate_clips(self, source_id: int, want: int | None = None) -> None:
         import os
         if not self.busy.acquire(blocking=False):
             self.on_progress("Уже идёт обработка другого видео — подожди.")
             return
         try:
-            self._generate_clips(source_id)
+            self._generate_clips(source_id, want=want)
         except Exception as e:
             msg = str(e)[:300]
             store.set_status(source_id, "error", msg)
@@ -209,7 +209,55 @@ class SourceWorker:
         finally:
             self.busy.release()
 
-    def _generate_clips(self, source_id: int) -> None:
+    def _extend_fragments(self, source_id: int, src: str, video_id: str, want: int) -> int:
+        """Find MORE highlights with the LLM so the source reaches `want` clips.
+
+        Re-runs the analysis with max_clips=want; near-duplicates of already
+        stored fragments are skipped by fragment_overlaps. Returns added count.
+        """
+        import os
+        from .highlights import find_highlights
+        out_path = Path("output")
+        cache_file = out_path / f"transcript_{video_id}.json"
+        if not cache_file.exists():
+            alt = out_path / f"transcript_{Path(src).stem}.json"
+            if alt.exists():
+                cache_file = alt
+        segments = _load_segments(cache_file, src) or []
+        if not segments:
+            self.on_progress("Нет транскрипта в кэше - сначала Обработать это видео.")
+            return 0
+        have = len([f for f in store.list_fragments(source_id) if f["status"] == "found"])
+        need = max(0, want - have)
+        if need <= 0:
+            return 0
+        self.on_progress(f"Ищу ещё моменты (расширенный анализ до {want} клипов)...")
+        min_len = int(os.environ.get("MIN_LEN", "15"))
+        max_len = int(os.environ.get("MAX_LEN", "60"))
+        try:
+            clips = find_highlights(segments, max_clips=want, min_len=min_len, max_len=max_len)
+        except Exception as e:
+            self.on_progress(f"Расширенный анализ не удался: {str(e)[:140]}")
+            return 0
+        added = 0
+        for c in clips:
+            if store.fragment_overlaps(source_id, c["start"], c["end"]):
+                continue
+            store.add_fragment(
+                source_id,
+                start=c["start"], end=c["end"], duration=round(c["end"] - c["start"], 2),
+                description=f"{c.get('title', '')}: {c.get('reason', '')}".strip(": "),
+                topic="", score=c.get("score", 0),
+                caption=c.get("caption", ""),
+                hashtags=" ".join("#" + t for t in c.get("tags", [])),
+            )
+            added += 1
+            if have + added >= want:
+                break
+        self.on_progress(f"Расширенный анализ: добавлено фрагментов: {added}.")
+        return added
+
+    def _generate_clips(self, source_id: int, want: int | None = None) -> None:
         import os
         import json as _json
         from .cutter import build_srt, cut_vertical, pad_start, pad_end, _safe_name
@@ -251,9 +299,29 @@ class SourceWorker:
             name = _safe_name(f["description"] or f"clip_{fi}", fi)
             if not (out_dir / f"{name}.mp4").exists():
                 fragments.append(f)
-        if not fragments:
+        if not fragments and not want:
             self.on_progress("Нет фрагментов для нарезки.")
             return
+        # the user asked for more clips than found - extended LLM analysis first
+        if want and want > len(fragments):
+            self._extend_fragments(source_id, src, video_id, want)
+            fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+            for f in store.list_fragments(source_id):
+                if f["status"] != "used":
+                    continue
+                fi = f["id"]
+                name = _safe_name(f["description"] or f"clip_{fi}", fi)
+                if not (out_dir / f"{name}.mp4").exists():
+                    fragments.append(f)
+        if not fragments:
+            self.on_progress("Фрагментов так и не нашлось - попробуй Обработать заново.")
+            return
+        # user asked for fewer clips than found - cut only the best ones
+        if want and len(fragments) > want:
+            top = sorted(fragments, key=lambda f: (-(f.get("score") or 0), f["start"]))[:want]
+            fragments = top
+        self.on_progress(f"Нарезаю {len(fragments)} клипов"
+                         + (f" (запрошено {want})" if want else "") + "...")
         cache_file = out_path / f"transcript_{video_id}.json"
         if not cache_file.exists():
             # older runs saved the cache under the file name (transcript_source.json)
