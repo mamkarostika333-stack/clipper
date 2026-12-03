@@ -329,6 +329,11 @@ def _banner_windows(dur: float) -> list[tuple[float, float]]:
         if dur <= 0 or bdur <= 0:
             continue
         t = max(0.0, min(t, dur - 0.5))
+        if out and t < out[-1][1]:
+            # never stack two banners: start this one when the previous ends
+            t = out[-1][1]
+        if t > dur - 0.5:
+            continue
         b = min(t + bdur, dur)
         if b - t > 0.2:
             out.append((t, b))
@@ -398,31 +403,36 @@ def cut_vertical(
         bpath, bw, by = banner
         if banner_is_video and wins:
             # Video banner: the animation plays at the first moment, then the
-            # last frame STAYS on screen; at every next moment (BANNER_AT)
-            # the animation plays again on top and stays again.
+            # last frame STAYS on screen; at every next moment (BANNER_AT) the
+            # frozen copy is REPLACED by a fresh replay of the animation (never
+            # two copies stacked), which freezes again until the next moment.
             t0 = wins[0][0]
             dur = end - start
-            # freeze the last banner frame from the end of its animation until
-            # the clip ends (bounded, so the output never gets longer)
             bdur = _media_duration(bpath) or 3.0
+            # each appearance stays visible until the NEXT moment starts (or the
+            # clip ends), so exactly one banner is on screen at any time
+            until = [w[0] for w in wins[1:]] + [dur]
             sd = dur - bdur - t0
             tpad = f"tpad=stop_mode=clone:stop_duration={sd:.2f}," if sd > 0.05 else ""
             filters.append(
                 f"[1:v]scale={bw}:-2{_key_suffix()},{tpad}"
                 f"setpts=PTS-STARTPTS+{t0:.2f}/TB[bhold]"
             )
-            filters.append(f"[{vlabel}][bhold]overlay=(W-w)/2:{by}:enable='gte(t,{t0:.2f})'[vb1]")
+            filters.append(f"[{vlabel}][bhold]overlay=(W-w)/2:{by}:"
+                           f"enable='between(t,{t0:.2f},{until[0]:.2f})'[vb1]")
             vlabel = "vb1"
-            for i, (t0i, t1i) in enumerate(wins[1:], start=2):
+            for i, ((t0i, _t1i), t_until) in enumerate(zip(wins[1:], until[1:]), start=2):
+                sd_i = dur - bdur - t0i
+                tpad_i = f"tpad=stop_mode=clone:stop_duration={sd_i:.2f}," if sd_i > 0.05 else ""
                 filters.append(
-                    f"[{i}:v]scale={bw}:-2{_key_suffix()},setpts=PTS-STARTPTS+{t0i:.2f}/TB[br{i}]"
+                    f"[{i}:v]scale={bw}:-2{_key_suffix()},{tpad_i}"
+                    f"setpts=PTS-STARTPTS+{t0i:.2f}/TB[br{i}]"
                 )
-                lab = f"vb{i}"
                 filters.append(
                     f"[{vlabel}][br{i}]overlay=(W-w)/2:{by}:"
-                    f"enable='between(t,{t0i:.2f},{t1i:.2f})'[{lab}]"
+                    f"enable='between(t,{t0i:.2f},{t_until:.2f})'[vb{i}]"
                 )
-                vlabel = lab
+                vlabel = f"vb{i}"
         else:
             filters.append(f"[1:v]scale={bw}:-2{_key_suffix()}[bann]")
             ov = f"[{vlabel}][bann]overlay=(W-w)/2:{by}"
