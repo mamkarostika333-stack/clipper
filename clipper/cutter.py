@@ -366,24 +366,99 @@ def cut_vertical(
             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[vpre]",
         ]
     banner = _banner_specs(width, height, wc_h if webcam else None)
+    def _has_stream(path: str, selector: str) -> bool:
+        try:
+            r = subprocess.run(
+                [_ffprobe_bin(), "-v", "error", "-select_streams", selector,
+                 "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+                capture_output=True, timeout=30)
+            return bool(r.stdout.strip())
+        except Exception:
+            return False
+
+    def _media_duration(path: str) -> float:
+        try:
+            r = subprocess.run(
+                [_ffprobe_bin(), "-v", "error", "-show_entries", "format=duration",
+                 "-of", "csv=p=0", str(path)],
+                capture_output=True, timeout=30)
+            return float(r.stdout.decode().strip().splitlines()[0])
+        except Exception:
+            return 0.0
+
+    banner_is_video = bool(banner and banner[0].lower().endswith(BANNER_VIDEO_EXT))
+    wins = _banner_windows(end - start) if banner else []
+
+    def _key_suffix() -> str:
+        key = os.environ.get("BANNER_KEY", "").strip().lower()
+        return f",colorkey={key}:0.15:0.10" if key and key != "none" else ""
+
+    vlabel = "vpre"
     if banner:
         bpath, bw, by = banner
-        bann = f"[1:v]scale={bw}:-2"
-        key = os.environ.get("BANNER_KEY", "").strip().lower()
-        if key and key != "none":
-            bann += f",colorkey={key}:0.15:0.10"
-        filters.append(bann + "[bann]")
-        ov = f"[vpre][bann]overlay=(W-w)/2:{by}"
-        wins = _banner_windows(end - start)
-        if wins:
-            en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in wins)
-            ov += f":enable='{en}'"
-        filters.append(ov + ",format=yuv420p")
-    else:
-        filters.append("[vpre]format=yuv420p")
-    banner_is_video = bool(banner and banner[0].lower().endswith(BANNER_VIDEO_EXT))
+        if banner_is_video and wins:
+            # Video banner: the animation plays at the first moment, then the
+            # last frame STAYS on screen; at every next moment (BANNER_AT)
+            # the animation plays again on top and stays again.
+            t0 = wins[0][0]
+            dur = end - start
+            # freeze the last banner frame from the end of its animation until
+            # the clip ends (bounded, so the output never gets longer)
+            bdur = _media_duration(bpath) or 3.0
+            sd = dur - bdur - t0
+            tpad = f"tpad=stop_mode=clone:stop_duration={sd:.2f}," if sd > 0.05 else ""
+            filters.append(
+                f"[1:v]scale={bw}:-2{_key_suffix()},{tpad}"
+                f"setpts=PTS-STARTPTS+{t0:.2f}/TB[bhold]"
+            )
+            filters.append(f"[{vlabel}][bhold]overlay=(W-w)/2:{by}:enable='gte(t,{t0:.2f})'[vb1]")
+            vlabel = "vb1"
+            for i, (t0i, t1i) in enumerate(wins[1:], start=2):
+                filters.append(
+                    f"[{i}:v]scale={bw}:-2{_key_suffix()},setpts=PTS-STARTPTS+{t0i:.2f}/TB[br{i}]"
+                )
+                lab = f"vb{i}"
+                filters.append(
+                    f"[{vlabel}][br{i}]overlay=(W-w)/2:{by}:"
+                    f"enable='between(t,{t0i:.2f},{t1i:.2f})'[{lab}]"
+                )
+                vlabel = lab
+        else:
+            filters.append(f"[1:v]scale={bw}:-2{_key_suffix()}[bann]")
+            ov = f"[{vlabel}][bann]overlay=(W-w)/2:{by}"
+            if wins:
+                if banner_is_video:
+                    # old short-windows behavior (BANNER_AT=0 keeps always-on)
+                    en = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in wins)
+                    ov += f":enable='{en}'"
+                else:
+                    # image banner: appears at the first moment and stays
+                    ov += f":enable='gte(t,{wins[0][0]:.2f})'"
+            filters.append(ov + "[vout]")
+            vlabel = "vout"
+    filters.append(f"[{vlabel}]format=yuv420p")
     if srt_path is not None:
         filters[-1] += f",subtitles='{srt_path.as_posix()}':force_style='{SUB_STYLE}'"
+
+    # banner sound: mix the banner's own audio at every appearance window
+    map_a = ["-map", "0:a?"]
+    if banner and banner_is_video and wins and _has_stream(banner[0], "a"):
+        n = len(wins)
+        splits = "".join(f"[ba{k}]" for k in range(1, n + 1))
+        if _has_stream(src, "a"):
+            filters.append("[0:a]anull[a0]")
+            filters.append(f"[1:a]asplit={n}{splits}")
+            for k, (t0k, _t1k) in enumerate(wins, start=1):
+                filters.append(f"[ba{k}]adelay={int(t0k * 1000)}:all=1[bd{k}]")
+            mixes = "".join(f"[bd{k}]" for k in range(1, n + 1))
+            filters.append(f"[a0]{mixes}amix=inputs={n + 1}:normalize=0:duration=first[aout]")
+        else:
+            filters.append(f"[1:a]asplit={n}{splits}")
+            for k, (t0k, _t1k) in enumerate(wins, start=1):
+                filters.append(f"[ba{k}]adelay={int(t0k * 1000)}:all=1[bd{k}]")
+            mixes = "".join(f"[bd{k}]" for k in range(1, n + 1))
+            filters.append(f"{mixes}amix=inputs={n}:normalize=0:duration=longest[aout]")
+        map_a = ["-map", "[aout]"]
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     base = [
@@ -391,16 +466,21 @@ def cut_vertical(
         "-ss", f"{start:.2f}", "-to", f"{end:.2f}", "-i", src,
     ]
     if banner:
-        if banner_is_video:
+        if banner_is_video and not wins:
+            # always-on mode (BANNER_AT=0): loop the banner for the whole clip
             base += ["-stream_loop", "-1", "-t", f"{end - start:.2f}"]
         base += ["-i", banner[0]]
+        if banner_is_video and wins:
+            for _ in wins[1:]:  # one extra input per replay moment
+                base += ["-i", banner[0]]
     base += [
         "-filter_complex", ";".join(filters),
-        "-map", "0:a?",
+        *map_a,
         "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart",
     ]
-    if banner_is_video:
+    if banner_is_video and (not wins or _media_duration(banner[0]) > 0):
+        # safety: never let banner streams stretch the output past the clip
         base += ["-shortest"]
     gpu_args = ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", "23"]
     cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
