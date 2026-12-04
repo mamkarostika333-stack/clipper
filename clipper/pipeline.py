@@ -59,6 +59,13 @@ def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | 
     return segments
 
 
+def url_video_id(url: str) -> str:
+    """Video id from a YouTube/Twitch url (youtu.be/ID, ?v=ID, /shorts/ID)."""
+    import re
+    m = re.search(r"(?:youtu\.be/|[?&]v=|/shorts/|/embed/|/live/)([\w-]{6,})", url or "")
+    return m.group(1) if m else ""
+
+
 def resolve_video_id(src: str, video_id: str, out_path: Path) -> str:
     """Real video id for URL downloads (file is source.mp4, id is in the
     source_id.txt marker next to it - per-video folder or legacy flat layout)."""

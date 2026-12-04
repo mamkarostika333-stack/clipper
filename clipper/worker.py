@@ -6,7 +6,9 @@ from pathlib import Path
 from . import library, store
 from .downloader import download_video, is_url
 from .highlights import find_highlights
-from .pipeline import _load_segments, _probe_duration, resolve_video_id, resolve_webcam
+from .pipeline import (
+    _load_segments, _probe_duration, resolve_video_id, resolve_webcam, url_video_id,
+)
 from .transcribe import Segment, transcribe
 
 
@@ -69,6 +71,15 @@ class SourceWorker:
         out_path.mkdir(parents=True, exist_ok=True)
 
         # ---- stage 0: download (for links) ----
+        # legacy flat layout: the shared output/source.mp4 may hold a DIFFERENT
+        # video than this row's url (a later download overwrote it) - detect via
+        # the marker and re-download the right video
+        if src and Path(src).exists() and Path(src).name == "source.mp4" and src_row["url"]:
+            expected = url_video_id(src_row["url"])
+            actual = resolve_video_id(src, "", out_path)
+            if expected and actual != expected:
+                self.on_progress(f"Файл на диске от другого ролика ({actual}) - перекачиваю правильный ({expected})...")
+                src = ""
         if not src or not Path(src).exists():
             if not src_row["url"]:
                 store.set_status(source_id, "error", "file not found and no url")
@@ -199,7 +210,16 @@ class SourceWorker:
             if not src_row:
                 self.on_progress("Источник не найден.")
                 return
-            if src_row["path"] and Path(src_row["path"]).exists():
+            stale = False
+            if src_row["path"] and Path(src_row["path"]).exists() and src_row["url"]:
+                p = Path(src_row["path"])
+                expected = url_video_id(src_row["url"])
+                if expected and p.name == "source.mp4":
+                    actual = resolve_video_id(str(p), "", Path("output"))
+                    if actual != expected:
+                        self.on_progress(f"Файл на диске от другого ролика ({actual}) - перекачиваю правильный ({expected})...")
+                        stale = True
+            if src_row["path"] and Path(src_row["path"]).exists() and not stale:
                 store.set_status(source_id, "downloaded")
                 self.on_progress("Видео уже скачано — нарезай через ✂ Создать клипы.")
                 return
