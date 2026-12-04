@@ -291,13 +291,13 @@ class SourceWorker:
             con.close()
         out_dir = Path("output") / resolve_video_id(src, "", Path("output"))
         done: list[tuple[float, float]] = []
-        missing: list[dict] = []
         for f in used:
             name = _safe_name(f["description"] or f"clip_{f['id']}", f["id"])
             if (out_dir / f"{name}.mp4").exists():
                 done.append((f["start"], f["end"]))
-            else:
-                missing.append(f)  # was cut before, file deleted - re-cut it
+            # NOTE: every used full fragment is returned below, even with its
+            # file on disk - the cutting loop re-registers it in the clips
+            # table without re-rendering (so deleted rows come back).
         chunks: list[tuple[float, float]] = []
         if parts and parts > 0:
             step = dur / parts
@@ -323,7 +323,7 @@ class SourceWorker:
             )
         frags = [f for f in store.list_fragments(source_id)
                  if f["topic"] == "full" and f["status"] == "found"]
-        frags.extend(missing)
+        frags.extend(used)  # already-cut parts come back into the table too
         return frags
 
     def _generate_clips(self, source_id: int, want: int | None = None,
@@ -369,13 +369,10 @@ class SourceWorker:
             self.on_progress(f"Весь ролик: нарезаю {len(fragments)} клипов подряд...")
         else:
             fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
-            # recovery: fragments already cut before, but the clip file was deleted - re-cut them
+            # recovery: fragments already cut before - their files exist (just
+            # re-register them) or were deleted (re-cut them)
             for f in store.list_fragments(source_id):
-                if f["status"] != "used":
-                    continue
-                fi = f["id"]
-                name = _safe_name(f["description"] or f"clip_{fi}", fi)
-                if not (out_dir / f"{name}.mp4").exists():
+                if f["status"] == "used":
                     fragments.append(f)
             if not fragments and not want:
                 self.on_progress("Нет фрагментов для нарезки.")
@@ -385,11 +382,7 @@ class SourceWorker:
                 self._extend_fragments(source_id, src, video_id, want)
                 fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
                 for f in store.list_fragments(source_id):
-                    if f["status"] != "used":
-                        continue
-                    fi = f["id"]
-                    name = _safe_name(f["description"] or f"clip_{fi}", fi)
-                    if not (out_dir / f"{name}.mp4").exists():
+                    if f["status"] == "used":
                         fragments.append(f)
             if not fragments:
                 self.on_progress("Фрагментов так и не нашлось - попробуй Обработать заново.")
