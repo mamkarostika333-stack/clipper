@@ -429,7 +429,9 @@ class SourceWorker:
                 store.set_status(source_id, "error", "source file missing")
                 self.on_progress("Файл видео не найден и ссылки нет.")
                 return
-        if row["status"] not in ("analyzed", "processed"):
+        # 'downloaded' sources (Download-only button) are cuttable as-is:
+        # full mode needs no transcript, AI mode just won't find segments
+        if row["status"] not in ("analyzed", "processed", "downloaded"):
             self.on_progress("Сначала проанализируй видео (▶ Обработать).")
             return
 
