@@ -379,11 +379,14 @@ class SourceWorker:
                 return
             self.on_progress(f"Весь ролик: нарезаю {len(fragments)} клипов подряд...")
         else:
-            fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+            # AI mode: never touch topic='full' parts (they belong to the
+            # whole-video mode and are managed there exclusively)
+            fragments = [f for f in store.list_fragments(source_id)
+                         if f["status"] == "found" and (f.get("topic") or "") != "full"]
             # recovery: fragments already cut before - their files exist (just
             # re-register them) or were deleted (re-cut them)
             for f in store.list_fragments(source_id):
-                if f["status"] == "used":
+                if f["status"] == "used" and (f.get("topic") or "") != "full":
                     fragments.append(f)
             if not fragments and not want:
                 self.on_progress("Нет фрагментов для нарезки.")
@@ -391,9 +394,10 @@ class SourceWorker:
             # the user asked for more clips than found - extended LLM analysis first
             if want and want > len(fragments):
                 self._extend_fragments(source_id, src, video_id, want)
-                fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+                fragments = [f for f in store.list_fragments(source_id)
+                             if f["status"] == "found" and (f.get("topic") or "") != "full"]
                 for f in store.list_fragments(source_id):
-                    if f["status"] == "used":
+                    if f["status"] == "used" and (f.get("topic") or "") != "full":
                         fragments.append(f)
             if not fragments:
                 self.on_progress("Фрагментов так и не нашлось - попробуй Обработать заново.")
