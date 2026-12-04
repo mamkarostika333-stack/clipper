@@ -4,7 +4,7 @@ echo ============================================
 echo  Clipper updater v4 (fresh-first + cache-bust)
 echo ============================================
 set "REPO=mamkarostika333-stack/clipper"
-set "TAG=sm36j"
+set "TAG=sm36k"
 set "PROXY=127.0.0.1:10809"
 set /a FAILS=0
 
@@ -35,6 +35,12 @@ for %%F in (clipper/highlights.py clipper/cutter.py clipper/pipeline.py clipper/
 )
 
 echo.
+
+rem keep yt-dlp fresh - YouTube changes its protection often (403 errors)
+if exist .venv\Scripts\python.exe (
+    echo Updating yt-dlp...
+    .venv\Scripts\python.exe -m pip install -q -U yt-dlp
+)
 echo Verifying...
 findstr /C:"find_banner" clipper\cutter.py >NUL 2>&1
 if errorlevel 1 (
@@ -50,12 +56,12 @@ if errorlevel 1 (
 ) else (
     echo highlights.py: OK
 )
-findstr /C:"sm36j" clipper\cli.py >NUL 2>&1
+findstr /C:"sm36k" clipper\cli.py >NUL 2>&1
 if errorlevel 1 (
-    echo WARNING: cli.py is older than sm36j, download it manually via browser:
+    echo WARNING: cli.py is older than sm36k, download it manually via browser:
     echo https://raw.githubusercontent.com/%REPO%/main/clipper/cli.py
 ) else (
-    echo cli.py build sm36j: OK
+    echo cli.py build sm36k: OK
 )
 findstr /C:"clip_capacity" clipper\gui.py >NUL 2>&1
 if errorlevel 1 (
