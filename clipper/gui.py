@@ -368,8 +368,8 @@ class SourceManagerApp(tk.Tk):
         mode = messagebox.askyesnocancel(
             "Что нарезать",
             "ДА - только интересные моменты, которые нашёл ИИ\n"
-            "НЕТ - весь ролик от начала до конца, клипы подряд\n"
-            "        (примерно по 60 сек, с субтитрами и баннером)\n"
+            "НЕТ - простые клипы С НАЧАЛА ролика, подряд (по ~60 сек)\n"
+            "        можно указать, сколько штук: 5 = первые 5 минут\n"
             "Отмена - ничего не делать",
             parent=self,
         )
@@ -386,11 +386,11 @@ class SourceManagerApp(tk.Tk):
                 return
             max_len = int(os.environ.get("MAX_LEN", "60"))
             n_auto = int(d // max_len) + (1 if d % max_len > 0 else 0)
-            msg = (f"Длина ролика: {int(d)} сек.\n\n"
-                   f"На сколько клипов нарезать весь ролик?\n"
-                   f"Например, введи {n_auto} - получатся клипы по ~{max_len} сек (около минуты).\n"
-                   f"(Enter или пусто = автоматически: примерно {n_auto} клипов по ~{max_len} сек)")
-            ans = simpledialog.askstring("Весь ролик", msg, parent=self)
+            msg = (f"На сколько клипов нарезать С НАЧАЛА РОЛИКА?\n"
+                   f"Каждый клип ~{max_len} сек. Например, введи 5 - получишь первые 5 минут,\n"
+                   f"клипами по минуте (0-1, 1-2, 2-3, 3-4, 4-5 мин). Остаток ролика НЕ нарезается.\n"
+                   f"(Enter или пусто = весь ролик целиком: примерно {n_auto} клипов по ~{max_len} сек)")
+            ans = simpledialog.askstring("Клипы с начала ролика", msg, parent=self)
             if ans is None:
                 return
             ans = ans.strip()
@@ -402,9 +402,12 @@ class SourceManagerApp(tk.Tk):
                     n = n_auto
             else:
                 n = n_auto
+            covered = int(min(n * max_len, d))
+            mm, ss = covered // 60, covered % 60
             if not messagebox.askyesno(
-                "Весь ролик",
-                f"Ролик {int(d)} сек -> {n} клипов подряд\n(примерно по {int(d / n)} сек каждый).\n\nРезать?",
+                "Клипы с начала ролика",
+                f"Ролик {int(d)} сек -> {n} клипов по ~{max_len} сек С НАЧАЛА\n"
+                f"(0:00 - {mm}:{ss:02d}). Остаток ролика нарезаться не будет.\n\nРезать?",
                 parent=self,
             ):
                 return

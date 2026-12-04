@@ -263,8 +263,9 @@ class SourceWorker:
                         parts: int | None = None) -> list[dict]:
         """Mode 'whole video': EXACTLY N sequential fragments, 0..end.
 
-        parts=None -> fixed MAX_LEN chunks (auto); parts=N -> the video is
-        divided EVENLY into N sequential parts. The result is always exactly
+        Chunks are ~MAX_LEN (60s) long and always start at 0:00.
+        parts=None -> the whole video; parts=N -> only the FIRST N clips
+        (the rest of the video is not cut). The result is always exactly
         the new chunk list: old full fragments from previous runs that do not
         match the new chunks are removed (with their clip rows), matching ones
         that are already on disk are kept and just re-registered. Part 1
@@ -277,22 +278,18 @@ class SourceWorker:
             return []
         max_len = int(os.environ.get("MAX_LEN", "60"))
         min_len = int(os.environ.get("MIN_LEN", "15"))
+        # sequential ~max_len chunks FROM THE VERY START of the video;
+        # parts=N limits it to the FIRST N clips (the rest is not cut)
         chunks: list[tuple[float, float]] = []
+        t = 0.0
+        while t < dur - 0.5:
+            e = min(t + max_len, dur)
+            if 0 < dur - e < min_len:
+                e = dur  # don't leave a tiny tail clip
+            chunks.append((round(t, 2), round(e, 2)))
+            t = e
         if parts and parts > 0:
-            step = dur / parts
-            for i in range(parts):
-                a = i * step
-                b = (i + 1) * step if i < parts - 1 else dur
-                if b - a > 0.5:
-                    chunks.append((round(a, 2), round(b, 2)))
-        else:
-            t = 0.0
-            while t < dur - 0.5:
-                e = min(t + max_len, dur)
-                if 0 < dur - e < min_len:
-                    e = dur  # don't leave a tiny tail clip
-                chunks.append((round(t, 2), round(e, 2)))
-                t = e
+            chunks = chunks[:parts]
         out_dir = Path("output") / resolve_video_id(src, "", Path("output"))
         con = store.connect()
         try:
