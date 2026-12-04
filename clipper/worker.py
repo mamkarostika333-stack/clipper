@@ -261,12 +261,14 @@ class SourceWorker:
 
     def _full_fragments(self, source_id: int, src: str,
                         parts: int | None = None) -> list[dict]:
-        """Mode 'whole video': sequential fragments covering the ENTIRE video.
+        """Mode 'whole video': EXACTLY N sequential fragments, 0..end.
 
         parts=None -> fixed MAX_LEN chunks (auto); parts=N -> the video is
-        divided EVENLY into N sequential parts. Either way chunks are
-        deterministic, so re-running the mode never duplicates already-cut
-        parts - chunks whose file already exists are skipped.
+        divided EVENLY into N sequential parts. The result is always exactly
+        the new chunk list: old full fragments from previous runs that do not
+        match the new chunks are removed (with their clip rows), matching ones
+        that are already on disk are kept and just re-registered. Part 1
+        always starts at 0 - the beginning is never skipped.
         """
         import os
         from .cutter import _safe_name
@@ -275,29 +277,6 @@ class SourceWorker:
             return []
         max_len = int(os.environ.get("MAX_LEN", "60"))
         min_len = int(os.environ.get("MIN_LEN", "15"))
-        # drop stale never-cut full fragments so repeat runs stay clean
-        con = store.connect()
-        try:
-            con.execute(
-                "DELETE FROM fragments WHERE source_id=? AND topic='full' AND status='found'",
-                (source_id,),
-            )
-            con.commit()
-            used = [dict(r) for r in con.execute(
-                "SELECT * FROM fragments WHERE source_id=? AND topic='full' AND status='used' ORDER BY start",
-                (source_id,),
-            )]
-        finally:
-            con.close()
-        out_dir = Path("output") / resolve_video_id(src, "", Path("output"))
-        done: list[tuple[float, float]] = []
-        for f in used:
-            name = _safe_name(f["description"] or f"clip_{f['id']}", f["id"])
-            if (out_dir / f"{name}.mp4").exists():
-                done.append((f["start"], f["end"]))
-            # NOTE: every used full fragment is returned below, even with its
-            # file on disk - the cutting loop re-registers it in the clips
-            # table without re-rendering (so deleted rows come back).
         chunks: list[tuple[float, float]] = []
         if parts and parts > 0:
             step = dur / parts
@@ -314,17 +293,49 @@ class SourceWorker:
                     e = dur  # don't leave a tiny tail clip
                 chunks.append((round(t, 2), round(e, 2)))
                 t = e
+        out_dir = Path("output") / resolve_video_id(src, "", Path("output"))
+        con = store.connect()
+        try:
+            used = [dict(r) for r in con.execute(
+                "SELECT * FROM fragments WHERE source_id=? AND topic='full' AND status='used' ORDER BY start",
+                (source_id,),
+            )]
+            keep_ids, drop_ids = [], []
+            for f in used:
+                name = _safe_name(f["description"] or f"clip_{f['id']}", f["id"])
+                on_disk = (out_dir / f"{name}.mp4").exists()
+                match = any(abs(f["start"] - a) < 1 and abs(f["end"] - b) < 1
+                            for a, b in chunks)
+                (keep_ids if (match and on_disk) else drop_ids).append(f["id"])
+            # remove everything from previous full runs that the new chunk
+            # plan replaces (stale 'found' ones and non-matching 'used' ones)
+            if drop_ids:
+                q = ",".join("?" for _ in drop_ids)
+                con.execute(f"DELETE FROM fragments WHERE id IN ({q})", drop_ids)
+                con.execute(
+                    f"DELETE FROM clips WHERE source_id=? AND fragment_id IN ({q})",
+                    [source_id] + drop_ids,
+                )
+            con.execute(
+                "DELETE FROM fragments WHERE source_id=? AND topic='full' AND status='found'",
+                (source_id,),
+            )
+            con.commit()
+            kept = [dict(r) for r in con.execute(
+                f"SELECT * FROM fragments WHERE id IN ({','.join('?' for _ in keep_ids)}) ORDER BY start",
+                keep_ids,
+            )] if keep_ids else []
+        finally:
+            con.close()
+        # create fragments for chunks that are not already on disk
         for i, (a, b) in enumerate(chunks, start=1):
-            if any(abs(a - s) < 1 and abs(b - e2) < 1 for s, e2 in done):
-                continue  # this part is already on disk - skip it
+            if any(abs(k["start"] - a) < 1 and abs(k["end"] - b) < 1 for k in kept):
+                continue  # this part is already cut - keep the existing one
             store.add_fragment(
                 source_id, start=a, end=b, duration=round(b - a, 2),
                 description=f"Весь ролик часть {i}", topic="full", score=0,
             )
-        frags = [f for f in store.list_fragments(source_id)
-                 if f["topic"] == "full" and f["status"] == "found"]
-        frags.extend(used)  # already-cut parts come back into the table too
-        return frags
+        return [f for f in store.list_fragments(source_id) if f["topic"] == "full"]
 
     def _generate_clips(self, source_id: int, want: int | None = None,
                         full: bool = False) -> None:
