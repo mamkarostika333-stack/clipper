@@ -42,6 +42,11 @@ class SourceManagerApp(tk.Tk):
         self.geometry("1080x560")
         store.connect().close()
 
+        # clip previews (thumbnails) state
+        self._preview_imgs = {}       # clip_id -> tk.PhotoImage (keep references!)
+        self._preview_queue = []      # [(clip_id, path), ...] waiting for ffmpeg
+        self._preview_running = False
+
         self.info = ttk.Label(self, text="", padding=(8, 4))
         self.info.pack(side="bottom", fill="x")
 
@@ -105,7 +110,9 @@ class SourceManagerApp(tk.Tk):
 
         ccols = ("id", "file", "dur", "res", "cat", "status")
         cheads = ("ID", "Файл", "Длит.", "Разрешение", "Тематика", "Статус")
-        self.ctree = ttk.Treeview(tab_clips, columns=ccols, show="headings")
+        self.ctree = ttk.Treeview(tab_clips, columns=ccols, show="tree headings")
+        self.ctree.heading("#0", text="Превью")
+        self.ctree.column("#0", width=110, stretch=False)
         for c, h in zip(ccols, cheads):
             self.ctree.heading(c, text=h)
         self.ctree.column("id", width=36, anchor="center")
@@ -191,6 +198,72 @@ class SourceManagerApp(tk.Tk):
     def _progress(self, msg: str):
         self.after(0, lambda: self.info.config(text=msg))
 
+    def _preview_img(self, cid: int, path: str):
+        """PhotoImage for the clip's thumbnail, or None while it is not made yet."""
+        png = Path("output") / "previews" / f"clip_{cid}.png"
+        if png.exists():
+            if cid not in self._preview_imgs:
+                try:
+                    self._preview_imgs[cid] = tk.PhotoImage(file=str(png))
+                except Exception:
+                    self._preview_imgs[cid] = None
+            return self._preview_imgs[cid]
+        return None
+
+    def _kick_previews(self):
+        """Make thumbnails in the background (max 20 per batch), then refresh."""
+        if self._preview_running or not self._preview_queue:
+            return
+        self._preview_running = True
+        jobs, self._preview_queue = self._preview_queue[:20], self._preview_queue[20:]
+
+        def work():
+            import os
+            import subprocess
+            from .cutter import _ffmpeg_bin
+            pdir = Path("output") / "previews"
+            pdir.mkdir(parents=True, exist_ok=True)
+            for cid, path in jobs:
+                out = pdir / f"clip_{cid}.png"
+                if out.exists():
+                    continue
+                cmd = [_ffmpeg_bin(), "-y", "-ss", "1", "-i", path,
+                       "-frames:v", "1", "-vf", "scale=100:-2", str(out)]
+                try:
+                    if os.name == "nt":
+                        subprocess.run(cmd, capture_output=True, timeout=30,
+                                       creationflags=0x08000000)  # CREATE_NO_WINDOW
+                    else:
+                        subprocess.run(cmd, capture_output=True, timeout=30)
+                except Exception:
+                    pass  # no thumbnail - just show the row without it
+            try:
+                self.after(0, self._previews_done)
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _previews_done(self):
+        self._preview_running = False
+        self.refresh()
+
+    def _done_alert(self):
+        """Sound + popup when a long job (cutting/uploading) finishes."""
+        try:
+            import winsound
+            winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+        except Exception:
+            try:
+                self.bell()
+            except Exception:
+                pass
+        try:
+            messagebox.showinfo("Готово", "Задача завершена.\n\n"
+                                + (self.info.cget("text") or ""), parent=self)
+        except Exception:
+            pass
+
     def _watch(self):
         if self.worker.busy.locked():
             self.after(700, self._watch)
@@ -198,6 +271,7 @@ class SourceManagerApp(tk.Tk):
             self.process_btn.config(state="normal")
             self.cancel_btn.config(state="disabled")
             self.refresh()
+            self._done_alert()
 
     # ---------- sources actions ----------
 
@@ -823,14 +897,21 @@ class SourceManagerApp(tk.Tk):
         # clips
         for i in self.ctree.get_children():
             self.ctree.delete(i)
+        missing_previews = []
         for r in store.list_clips():
             p = r["path"]
-            self.ctree.insert("", "end", values=(
+            img = self._preview_img(r["id"], p)
+            if img is None and Path(p).exists():
+                missing_previews.append((r["id"], p))
+            self.ctree.insert("", "end", image=img, values=(
                 r["id"], p, _fmt_dur(r["duration"]),
                 f"{r['width'] or '?'}x{r['height'] or '?'}",
                 r["category"] or "",
                 CLIP_STATUS_RU.get(r["status"], r["status"]),
             ))
+        if missing_previews:
+            self._preview_queue.extend(missing_previews)
+            self._kick_previews()
         # source picker (analyzed/processed only)
         current = self.src_pick.get()
         options = [

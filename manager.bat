@@ -26,5 +26,24 @@ if errorlevel 1 (
     set HTTPS_PROXY=http://127.0.0.1:10809
 )
 
+
+rem ---------- auto-update: refresh update.bat, run it only if changed ----------
+set "UPDATED=0"
+powershell -Command "try { Invoke-WebRequest ('https://raw.githubusercontent.com/mamkarostika333-stack/clipper/main/update.bat?r='+(Get-Random)) -OutFile update.bat.new -TimeoutSec 20 } catch {}" >NUL 2>&1
+if not exist update.bat.new powershell -Command "try { Invoke-WebRequest ('https://cdn.jsdelivr.net/gh/mamkarostika333-stack/clipper@main/update.bat?r='+(Get-Random)) -OutFile update.bat.new -TimeoutSec 20 } catch {}" >NUL 2>&1
+if exist update.bat.new (
+    fc /b update.bat update.bat.new >NUL 2>&1
+    if errorlevel 1 (
+        copy /y update.bat.new update.bat >NUL
+        del update.bat.new
+        set UPDATED=1
+    ) else (
+        del update.bat.new
+    )
+)
+if "%UPDATED%"=="1" (
+    echo New version found - updating, please wait...
+    call update.bat
+)
 python -m clipper --gui
 if errorlevel 1 pause
