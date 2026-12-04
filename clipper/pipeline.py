@@ -60,14 +60,19 @@ def _load_segments(cache_file: Path, src: str | None = None) -> list[Segment] | 
 
 
 def resolve_video_id(src: str, video_id: str, out_path: Path) -> str:
-    """Real video id for URL downloads (file is output/source.mp4, id is in marker)."""
+    """Real video id for URL downloads (file is source.mp4, id is in the
+    source_id.txt marker next to it - per-video folder or legacy flat layout)."""
     if video_id:
         return video_id
-    video_id = Path(src).stem
-    if Path(src).name == "source.mp4":
-        marker = out_path / "source_id.txt"
-        if marker.exists():
-            video_id = marker.read_text(encoding="utf-8").strip() or video_id
+    p = Path(src)
+    video_id = p.stem
+    if p.name == "source.mp4":
+        markers = [p.parent / "source_id.txt", Path(out_path) / "source_id.txt"]
+        for marker in markers:
+            if marker.exists():
+                vid = marker.read_text(encoding="utf-8").strip()
+                if vid:
+                    return vid
     return video_id
 
 

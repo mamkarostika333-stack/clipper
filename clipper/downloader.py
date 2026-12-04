@@ -63,9 +63,16 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
     title = info.get("title", "video")
     duration = info.get("duration")
 
-    marker = out_dir / "source_id.txt"
-    sb_marker = out_dir / "source_sb.txt"
-    path = out_dir / "source.mp4"
+    # each video gets its OWN folder (output/<video_id>/) so one download can
+    # never overwrite another video's source.mp4 (previously everything was
+    # written to output/source.mp4 and the last download clobbered the rest)
+    final_dir = Path(out_dir) / video_id
+    final_dir.mkdir(parents=True, exist_ok=True)
+    opts["outtmpl"] = str(final_dir / "source.%(ext)s")
+
+    marker = final_dir / "source_id.txt"
+    sb_marker = final_dir / "source_sb.txt"
+    path = final_dir / "source.mp4"
     reuse = path.exists() and marker.exists() and marker.read_text(encoding="utf-8").strip() == video_id
     if reuse and sb_wanted and not sb_marker.exists():
         # the file on disk was downloaded BEFORE SponsorBlock cutting existed

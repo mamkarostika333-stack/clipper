@@ -209,25 +209,38 @@ class SourceManagerApp(tk.Tk):
         for sub in sorted(out.iterdir()):
             if sub.is_dir():
                 candidates += [p for p in sub.glob("source.*") if p.suffix.lower() in vids]
-        known = {os.path.normpath(r["path"]).casefold()
-                 for r in store.list_sources() if r["path"]}
+        rows = store.list_sources()
+        # legacy flat layout: ALL old rows point at output\source.mp4, but the
+        # file itself belongs to the video id recorded in source_id.txt -
+        # if that video has no row (deleted/crashed), the file must be restored
+        flat_id = ""
+        flat_marker = out / "source_id.txt"
+        if flat_marker.exists():
+            flat_id = flat_marker.read_text(encoding="utf-8").strip()
+        known = {os.path.normpath(r["path"]).casefold() for r in rows if r["path"]}
         added = 0
         for p in candidates:
             key = os.path.normpath(str(p)).casefold()
-            if key in known or p.stat().st_size < 1024:
+            if key in known and not (p.parent == out and flat_id):
+                continue  # per-video folder (or no marker): path match is enough
+            if p.parent == out and flat_id and any(
+                (flat_id in (r["url"] or "")) or (r["title"] == flat_id) for r in rows
+            ):
+                continue  # flat file already owned by an existing row
+            if p.stat().st_size < 1024:
                 continue
-            title = p.parent.name if p.parent.name != "output" else p.stem
+            title = p.parent.name if p.parent.name != "output" else (flat_id or p.stem)
             sid = store.add_source(path=str(p), url="", title=title)
             if not sid:
                 continue
             store.set_status(sid, "downloaded")
             meta = library.ffprobe_meta(p)
             if meta:
+                # keep our title (video id) - ffprobe container titles are often generic
                 store.set_meta(
                     sid,
                     duration=meta["duration"], width=meta["width"], height=meta["height"],
                     fps=meta["fps"], audio_streams=meta["audio_streams"],
-                    title=meta["title"] or title,
                 )
             known.add(key)
             added += 1
