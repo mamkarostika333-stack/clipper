@@ -457,6 +457,7 @@ class SourceWorker:
                     continue  # fragment sits inside the previous clip - skip
             eff_end = pad_end(f["end"], segments, max_end=eff_start + max_len)
             prev_end = eff_end
+            print(f"      clip {idx}: {eff_start:.1f}s - {eff_end:.1f}s of the video", flush=True)
             srt = build_srt(segments, eff_start, eff_end, out_dir / f"{name}.srt") if segments else None
             if segments and srt is None:
                 print(f"      clip {idx}: no cues in time range {eff_start:.0f}-{eff_end:.0f} - subs skipped", flush=True)
