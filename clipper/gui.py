@@ -66,6 +66,7 @@ class SourceManagerApp(tk.Tk):
         top.pack(fill="x", padx=8, pady=6)
         ttk.Button(top, text="Добавить файл(ы)", command=self.add_files).pack(side="left")
         ttk.Button(top, text="Добавить ссылку", command=self.add_url).pack(side="left", padx=4)
+        ttk.Button(top, text="📁 Найти скачанное", command=self.recover_downloads_ui).pack(side="left", padx=4)
         ttk.Button(top, text="Удалить", command=self.delete_selected).pack(side="left")
 
         ttk.Label(top, text="Тематика:").pack(side="left", padx=(16, 2))
@@ -244,7 +245,28 @@ class SourceManagerApp(tk.Tk):
                 )
             known.add(key)
             added += 1
+            print(f"      recovered download -> source #{sid}: {p}", flush=True)
         return added
+
+    def recover_downloads_ui(self):
+        n = self._recover_downloads()
+        self.refresh()
+        if n:
+            messagebox.showinfo(
+                "Найти скачанное",
+                f"Добавил {n} скачанное видео в таблицу.\n"
+                f"Оно в самом верху списка 'Исходные видео' (статус 'Скачано (без нарезки)').\n\n"
+                f"Выбери его и жми ✂ Создать клипы.",
+                parent=self,
+            )
+        else:
+            messagebox.showinfo(
+                "Найти скачанное",
+                "Новых скачанных видео не нашёл - всё уже есть в таблице.\n\n"
+                "Если не видишь строку 16: проверь, что ты на вкладке 'Исходные видео'\n"
+                "(самая первая вкладка сверху), новые строки - вверху списка.",
+                parent=self,
+            )
 
     def _selected_ids(self) -> list[int]:
         return [self.tree.item(i)["values"][0] for i in self.tree.selection()]
