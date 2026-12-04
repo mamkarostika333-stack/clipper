@@ -184,6 +184,56 @@ class SourceWorker:
         t.start()
         return t
 
+    def start_download(self, source_id: int) -> threading.Thread:
+        t = threading.Thread(target=self.download_only, args=(source_id,), daemon=True)
+        t.start()
+        return t
+
+    def download_only(self, source_id: int) -> None:
+        """Download ONLY (with SponsorBlock ad-cut) - no Whisper, no AI, no cutting."""
+        if not self.busy.acquire(blocking=False):
+            self.on_progress("Уже идёт обработка другого видео — подожди.")
+            return
+        try:
+            src_row = store.get_source(source_id)
+            if not src_row:
+                self.on_progress("Источник не найден.")
+                return
+            if src_row["path"] and Path(src_row["path"]).exists():
+                store.set_status(source_id, "downloaded")
+                self.on_progress("Видео уже скачано — нарезай через ✂ Создать клипы.")
+                return
+            if not src_row["url"]:
+                self.on_progress("Это локальный файл — скачивать нечего.")
+                return
+            if self._cancelled():
+                return
+            store.set_status(source_id, "analyzing")
+            self.on_progress("Скачиваю видео (только скачивание, без нарезки)...")
+            src, video_id = download_video(src_row["url"], Path("output"))
+            store.set_path(source_id, src)
+            meta = library.ffprobe_meta(Path(src))
+            if meta:
+                store.set_meta(
+                    source_id,
+                    duration=meta["duration"], width=meta["width"], height=meta["height"],
+                    fps=meta["fps"], audio_streams=meta["audio_streams"],
+                    title=src_row["title"] or meta["title"] or Path(src).stem,
+                )
+            if self._cancelled():
+                store.set_status(source_id, "downloaded")
+                return
+            store.set_status(source_id, "downloaded")
+            self.on_progress("Готово: видео скачано (реклама вырезана). Нарезка НЕ запускалась.")
+        except Exception as e:
+            msg = str(e)[:300]
+            if "getaddrinfo" in msg:
+                msg = "YouTube недоступен — включи v2rayN (VPN) и попробуй снова: " + msg
+            store.set_status(source_id, "error", msg)
+            self.on_progress(f"Ошибка: {msg[:160]}")
+        finally:
+            self.busy.release()
+
     def cancel(self) -> None:
         self.cancel_event.set()
 

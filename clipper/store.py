@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS clips(
 
 DEFAULT_THEMES = ["Gaming Clips", "Podcast Moments", "Creator Moments"]
 
-SOURCE_STATUSES = ["added", "pending", "analyzing", "analyzed", "processed", "error", "archived"]
+SOURCE_STATUSES = ["added", "pending", "analyzing", "downloaded", "analyzed", "processed", "error", "archived"]
 CLIP_STATUSES = ["created", "pending_review", "approved", "needs_fix", "rejected"]
 PUB_STATUSES = ["pending", "scheduled", "uploading", "published", "error", "manual"]
 PUB_STATUS_RU = {

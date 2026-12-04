@@ -13,6 +13,7 @@ STATUS_RU = {
     "added": "Добавлено",
     "pending": "Ожидает анализа",
     "analyzing": "Анализируется",
+    "downloaded": "Скачано (без нарезки)",
     "analyzed": "Проанализировано",
     "processed": "Обработано",
     "error": "Ошибка",
@@ -75,6 +76,8 @@ class SourceManagerApp(tk.Tk):
 
         self.process_btn = ttk.Button(top, text="▶ Обработать", command=self.process_selected)
         self.process_btn.pack(side="left", padx=(16, 0))
+        self.download_btn = ttk.Button(top, text="⬇ Скачать (без нарезки)", command=self.download_selected)
+        self.download_btn.pack(side="left", padx=(6, 0))
         self.cancel_btn = ttk.Button(top, text="Стоп", command=self.cancel_processing, state="disabled")
         self.cancel_btn.pack(side="left", padx=4)
 
@@ -269,6 +272,7 @@ class SourceManagerApp(tk.Tk):
             self.after(700, self._watch)
         else:
             self.process_btn.config(state="normal")
+            self.download_btn.config(state="normal")
             self.cancel_btn.config(state="disabled")
             self.refresh()
             self._done_alert()
@@ -341,6 +345,18 @@ class SourceManagerApp(tk.Tk):
         self.process_btn.config(state="disabled")
         self.cancel_btn.config(state="normal")
         self.worker.start(ids[0])
+        self._watch()
+
+    def download_selected(self):
+        ids = self._selected_ids()
+        if not ids:
+            self.info.config(text="Выберите источник в таблице (сначала добавь ссылку).")
+            return
+        self.worker.cancel_event.clear()
+        self.process_btn.config(state="disabled")
+        self.download_btn.config(state="disabled")
+        self.cancel_btn.config(state="normal")
+        self.worker.start_download(ids[0])
         self._watch()
 
     def cancel_processing(self):
