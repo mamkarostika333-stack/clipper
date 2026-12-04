@@ -37,6 +37,20 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
     elif browser_cookies and browser_cookies.lower() != "off":
         opts["cookiesfrombrowser"] = (browser_cookies, None, None, None)
         print(f"      using cookies from browser: {browser_cookies}")
+    # SponsorBlock: cut EMBEDDED ads (sponsor segments, intros, 'like and
+    # subscribe' reminders) out of the downloaded video using crowd-sourced
+    # markers. Works for YouTube videos; disable with SPONSORBLOCK=0.
+    if os.environ.get("SPONSORBLOCK", "1") != "0":
+        cats = [c.strip() for c in os.environ.get(
+            "SPONSORBLOCK_CATS", "sponsor,selfpromo,interaction,intro,outro,preview"
+        ).split(",") if c.strip()]
+        if cats:
+            opts["postprocessors"] = [
+                {"key": "SponsorBlock", "when": "pre_process"},
+                {"key": "ModifyChapters", "remove_sponsor_segments": cats,
+                 "force_keyframes": True},
+            ]
+            print(f"      SponsorBlock: embedded ads will be cut if markers exist ({','.join(cats)})")
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(src, download=False)
     video_id = info.get("id", "video")
