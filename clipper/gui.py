@@ -388,6 +388,7 @@ class SourceManagerApp(tk.Tk):
             n_auto = int(d // max_len) + (1 if d % max_len > 0 else 0)
             msg = (f"Длина ролика: {int(d)} сек.\n\n"
                    f"На сколько клипов нарезать весь ролик?\n"
+                   f"Например, введи {n_auto} - получатся клипы по ~{max_len} сек (около минуты).\n"
                    f"(Enter или пусто = автоматически: примерно {n_auto} клипов по ~{max_len} сек)")
             ans = simpledialog.askstring("Весь ролик", msg, parent=self)
             if ans is None:
