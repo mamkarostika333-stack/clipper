@@ -495,15 +495,21 @@ def cut_vertical(
     gpu_args = ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", "23"]
     cpu_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     variants = [("full", gpu_args), ("minimal", ["-c:v", "h264_nvenc"])]
+    # below-normal priority: the PC stays usable while ffmpeg renders
+    prio = {"creationflags": 0x00004000} if os.name == "nt" else {}
     done = False
     for label, vargs in variants:
         try:
-            subprocess.run(base + vargs + [str(out_path)], check=True, capture_output=True, timeout=600)
+            subprocess.run(base + vargs + [str(out_path)], check=True,
+                           capture_output=True, timeout=600, **prio)
+            print("      encoding with GPU (NVENC) - CPU stays free", flush=True)
             done = True
             break
         except subprocess.TimeoutExpired:
             print("      nvenc timed out, retrying with cpu...", flush=True)
-            subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
+            subprocess.run(base + cpu_args + [str(out_path)], check=True,
+                           capture_output=True, timeout=1800, **prio)
+            print("      encoding with CPU (libx264) - high CPU usage is normal", flush=True)
             done = True
             break
         except (subprocess.CalledProcessError, FileNotFoundError) as e:
@@ -524,6 +530,7 @@ def cut_vertical(
                     print("      update the NVIDIA driver from nvidia.com to get GPU encoding", flush=True)
             print(f"      nvenc {label} failed ({err or e}), trying simpler settings...", flush=True)
     if not done:
-        print("      using cpu...", flush=True)
-        subprocess.run(base + cpu_args + [str(out_path)], check=True, capture_output=True, timeout=1800)
+        print("      encoding with CPU (libx264) - high CPU usage is normal", flush=True)
+        subprocess.run(base + cpu_args + [str(out_path)], check=True,
+                       capture_output=True, timeout=1800, **prio)
     return out_path
