@@ -1,4 +1,5 @@
 """Source Manager GUI (Tkinter): sources library + clip review/export/publish."""
+import os
 import threading
 import tkinter as tk
 from datetime import datetime
@@ -188,9 +189,49 @@ class SourceManagerApp(tk.Tk):
         self.worker = SourceWorker(on_progress=self._progress)
         self._pub_lock = threading.Lock()
         self.after(60000, self._auto_publish_tick)
+        added = self._recover_downloads()
         self.refresh()
+        if added:
+            self.info.config(
+                text=f"Нашёл {added} скачанное видео без записи в таблице - добавил. Выбери его и жми ✂ Создать клипы.")
 
     # ---------- helpers ----------
+
+    def _recover_downloads(self) -> int:
+        """Register already-downloaded videos (output/source.mp4 etc.) that have no
+        row in the table - e.g. if the row was deleted or the program crashed
+        right after downloading. Returns how many rows were added."""
+        out = Path("output")
+        if not out.exists():
+            return 0
+        vids = {".mp4", ".mkv", ".webm", ".mov"}
+        candidates = [p for p in out.glob("source.*") if p.suffix.lower() in vids]
+        for sub in sorted(out.iterdir()):
+            if sub.is_dir():
+                candidates += [p for p in sub.glob("source.*") if p.suffix.lower() in vids]
+        known = {os.path.normpath(r["path"]).casefold()
+                 for r in store.list_sources() if r["path"]}
+        added = 0
+        for p in candidates:
+            key = os.path.normpath(str(p)).casefold()
+            if key in known or p.stat().st_size < 1024:
+                continue
+            title = p.parent.name if p.parent.name != "output" else p.stem
+            sid = store.add_source(path=str(p), url="", title=title)
+            if not sid:
+                continue
+            store.set_status(sid, "downloaded")
+            meta = library.ffprobe_meta(p)
+            if meta:
+                store.set_meta(
+                    sid,
+                    duration=meta["duration"], width=meta["width"], height=meta["height"],
+                    fps=meta["fps"], audio_streams=meta["audio_streams"],
+                    title=meta["title"] or title,
+                )
+            known.add(key)
+            added += 1
+        return added
 
     def _selected_ids(self) -> list[int]:
         return [self.tree.item(i)["values"][0] for i in self.tree.selection()]
