@@ -25,6 +25,18 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
         "concurrent_fragment_downloads": 8,
         "retries": 3,
     }
+    # YouTube 'Sign in to confirm you're not a bot' workaround:
+    # 1) a cookies.txt file in the program folder (exported via a browser
+    #    extension like 'Get cookies.txt LOCALLY'), or
+    # 2) DOWNLOAD_COOKIES=chrome / firefox / edge -> read cookies from the browser
+    cookies_file = Path("cookies.txt")
+    browser_cookies = os.environ.get("DOWNLOAD_COOKIES", "").strip()
+    if cookies_file.exists():
+        opts["cookiefile"] = str(cookies_file)
+        print("      using cookies from cookies.txt")
+    elif browser_cookies and browser_cookies.lower() != "off":
+        opts["cookiesfrombrowser"] = (browser_cookies, None, None, None)
+        print(f"      using cookies from browser: {browser_cookies}")
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(src, download=False)
     video_id = info.get("id", "video")
