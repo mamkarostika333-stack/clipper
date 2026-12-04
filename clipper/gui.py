@@ -291,39 +291,68 @@ class SourceManagerApp(tk.Tk):
             self.info.config(text="Выберите источник в списке (вкладка Ролики).")
             return
         sid = int(val.split(" | ")[0])
-        frs, lens = self._clip_capacity(sid)
-        if not frs:
+        mode = messagebox.askyesnocancel(
+            "Что нарезать",
+            "ДА - только интересные моменты, которые нашёл ИИ\n"
+            "НЕТ - весь ролик от начала до конца, клипы подряд\n"
+            "        (примерно по 60 сек, с субтитрами и баннером)\n"
+            "Отмена - ничего не делать",
+            parent=self,
+        )
+        if mode is None:
+            return
+        full = not mode
+        want = None
+        if full:
+            row = store.get_source(sid)
+            from .pipeline import _probe_duration
+            d = _probe_duration(row["path"]) if row and row["path"] else None
+            if not d:
+                messagebox.showinfo("Весь ролик", "Не получилось определить длину видео.", parent=self)
+                return
+            max_len = int(os.environ.get("MAX_LEN", "60"))
+            n = int(d // max_len) + (1 if d % max_len > 0 else 0)
             if not messagebox.askyesno(
-                "Создать клипы",
-                "Фрагментов пока нет - сначала нажми «Обработать» (программа проанализирует видео и найдёт моменты).\n\nНарезать всё равно? (скорее всего найдётся 0 клипов)",
+                "Весь ролик",
+                f"Длина ролика: {int(d)} сек.\nПолучится примерно {n} клипов подряд (по ~{max_len} сек,\n"
+                f"последний может быть короче).\n\nРезать весь ролик?",
                 parent=self,
             ):
                 return
-            want = None
         else:
-            lo, hi = int(min(lens)), int(max(lens))
-            avg = int(sum(lens) / len(lens))
-            msg = (f"Найдено фрагментов: {len(frs)} - столько клипов уже можно нарезать.\n"
-                   f"Примерная длина клипов: от {lo} до {hi} сек (в среднем ~{avg} сек).\n\n"
-                   f"Сколько клипов сделать? (Enter или пусто = все {len(frs)})\n"
-                   f"Если ввести число БОЛЬШЕ {len(frs)} - ИИ поищет новые моменты\n"
-                   f"(это отдельный анализ, займёт время).")
-            ans = simpledialog.askstring("Сколько клипов", msg, parent=self)
-            if ans is None:
-                return  # Cancel - do nothing
-            ans = ans.strip()
-            if not ans:
+            frs, lens = self._clip_capacity(sid)
+            if not frs:
+                if not messagebox.askyesno(
+                    "Создать клипы",
+                    "Фрагментов пока нет - сначала нажми «Обработать» (программа проанализирует видео и найдёт моменты).\n\nНарезать всё равно? (скорее всего найдётся 0 клипов)",
+                    parent=self,
+                ):
+                    return
                 want = None
             else:
-                try:
-                    want = max(1, int(ans))
-                except ValueError:
-                    self.info.config(text="Не понял число - нарезаю все найденные.")
+                lo, hi = int(min(lens)), int(max(lens))
+                avg = int(sum(lens) / len(lens))
+                msg = (f"Найдено фрагментов: {len(frs)} - столько клипов уже можно нарезать.\n"
+                       f"Примерная длина клипов: от {lo} до {hi} сек (в среднем ~{avg} сек).\n\n"
+                       f"Сколько клипов сделать? (Enter или пусто = все {len(frs)})\n"
+                       f"Если ввести число БОЛЬШЕ {len(frs)} - ИИ поищет новые моменты\n"
+                       f"(это отдельный анализ, займёт время).")
+                ans = simpledialog.askstring("Сколько клипов", msg, parent=self)
+                if ans is None:
+                    return  # Cancel - do nothing
+                ans = ans.strip()
+                if not ans:
                     want = None
+                else:
+                    try:
+                        want = max(1, int(ans))
+                    except ValueError:
+                        self.info.config(text="Не понял число - нарезаю все найденные.")
+                        want = None
         self.worker.cancel_event.clear()
         self.process_btn.config(state="disabled")
         self.cancel_btn.config(state="normal")
-        self.worker.generate_clips_async(sid, want=want)
+        self.worker.generate_clips_async(sid, want=want, full=full)
         self._watch()
 
     def set_clip_status_ui(self, status: str):

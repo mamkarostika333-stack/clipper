@@ -190,18 +190,20 @@ class SourceWorker:
 
     # ---------- clip generation (stage: fragments -> vertical clips) ----------
 
-    def generate_clips_async(self, source_id: int, want: int | None = None) -> threading.Thread:
-        t = threading.Thread(target=self.generate_clips, args=(source_id, want), daemon=True)
+    def generate_clips_async(self, source_id: int, want: int | None = None,
+                             full: bool = False) -> threading.Thread:
+        t = threading.Thread(target=self.generate_clips, args=(source_id, want, full), daemon=True)
         t.start()
         return t
 
-    def generate_clips(self, source_id: int, want: int | None = None) -> None:
+    def generate_clips(self, source_id: int, want: int | None = None,
+                       full: bool = False) -> None:
         import os
         if not self.busy.acquire(blocking=False):
             self.on_progress("Уже идёт обработка другого видео — подожди.")
             return
         try:
-            self._generate_clips(source_id, want=want)
+            self._generate_clips(source_id, want=want, full=full)
         except Exception as e:
             msg = str(e)[:300]
             store.set_status(source_id, "error", msg)
@@ -257,7 +259,65 @@ class SourceWorker:
         self.on_progress(f"Расширенный анализ: добавлено фрагментов: {added}.")
         return added
 
-    def _generate_clips(self, source_id: int, want: int | None = None) -> None:
+    def _full_fragments(self, source_id: int, src: str) -> list[dict]:
+        """Mode 'whole video': sequential fragments covering the ENTIRE video.
+
+        Chunks are deterministic (0..duration, MAX_LEN each, short tail merged
+        into the previous chunk), so re-running the mode never duplicates
+        already-cut parts - chunks whose file already exists are skipped.
+        """
+        import os
+        from .cutter import _safe_name
+        dur = _probe_duration(src)
+        if not dur or dur <= 0:
+            return []
+        max_len = int(os.environ.get("MAX_LEN", "60"))
+        min_len = int(os.environ.get("MIN_LEN", "15"))
+        # drop stale never-cut full fragments so repeat runs stay clean
+        con = store.connect()
+        try:
+            con.execute(
+                "DELETE FROM fragments WHERE source_id=? AND topic='full' AND status='found'",
+                (source_id,),
+            )
+            con.commit()
+            used = [dict(r) for r in con.execute(
+                "SELECT * FROM fragments WHERE source_id=? AND topic='full' AND status='used' ORDER BY start",
+                (source_id,),
+            )]
+        finally:
+            con.close()
+        out_dir = Path("output") / resolve_video_id(src, "", Path("output"))
+        done: list[tuple[float, float]] = []
+        missing: list[dict] = []
+        for f in used:
+            name = _safe_name(f["description"] or f"clip_{f['id']}", f["id"])
+            if (out_dir / f"{name}.mp4").exists():
+                done.append((f["start"], f["end"]))
+            else:
+                missing.append(f)  # was cut before, file deleted - re-cut it
+        chunks: list[tuple[float, float]] = []
+        t = 0.0
+        while t < dur - 0.5:
+            e = min(t + max_len, dur)
+            if 0 < dur - e < min_len:
+                e = dur  # don't leave a tiny tail clip
+            chunks.append((round(t, 2), round(e, 2)))
+            t = e
+        for i, (a, b) in enumerate(chunks, start=1):
+            if any(abs(a - s) < 1 and abs(b - e2) < 1 for s, e2 in done):
+                continue  # this part is already on disk - skip it
+            store.add_fragment(
+                source_id, start=a, end=b, duration=round(b - a, 2),
+                description=f"Весь ролик часть {i}", topic="full", score=0,
+            )
+        frags = [f for f in store.list_fragments(source_id)
+                 if f["topic"] == "full" and f["status"] == "found"]
+        frags.extend(missing)
+        return frags
+
+    def _generate_clips(self, source_id: int, want: int | None = None,
+                        full: bool = False) -> None:
         import os
         import json as _json
         from .cutter import build_srt, cut_vertical, pad_start, pad_end, _safe_name
@@ -290,22 +350,16 @@ class SourceWorker:
         out_dir = out_path / video_id
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
-        # recovery: fragments already cut before, but the clip file was deleted - re-cut them
-        for f in store.list_fragments(source_id):
-            if f["status"] != "used":
-                continue
-            fi = f["id"]
-            name = _safe_name(f["description"] or f"clip_{fi}", fi)
-            if not (out_dir / f"{name}.mp4").exists():
-                fragments.append(f)
-        if not fragments and not want:
-            self.on_progress("Нет фрагментов для нарезки.")
-            return
-        # the user asked for more clips than found - extended LLM analysis first
-        if want and want > len(fragments):
-            self._extend_fragments(source_id, src, video_id, want)
+        if full:
+            # whole video, start to finish, sequential clips
+            fragments = self._full_fragments(source_id, src)
+            if not fragments:
+                self.on_progress("Не получилось определить длину видео.")
+                return
+            self.on_progress(f"Весь ролик: нарезаю {len(fragments)} клипов подряд...")
+        else:
             fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+            # recovery: fragments already cut before, but the clip file was deleted - re-cut them
             for f in store.list_fragments(source_id):
                 if f["status"] != "used":
                     continue
@@ -313,15 +367,29 @@ class SourceWorker:
                 name = _safe_name(f["description"] or f"clip_{fi}", fi)
                 if not (out_dir / f"{name}.mp4").exists():
                     fragments.append(f)
-        if not fragments:
-            self.on_progress("Фрагментов так и не нашлось - попробуй Обработать заново.")
-            return
-        # user asked for fewer clips than found - cut only the best ones
-        if want and len(fragments) > want:
-            top = sorted(fragments, key=lambda f: (-(f.get("score") or 0), f["start"]))[:want]
-            fragments = top
-        self.on_progress(f"Нарезаю {len(fragments)} клипов"
-                         + (f" (запрошено {want})" if want else "") + "...")
+            if not fragments and not want:
+                self.on_progress("Нет фрагментов для нарезки.")
+                return
+            # the user asked for more clips than found - extended LLM analysis first
+            if want and want > len(fragments):
+                self._extend_fragments(source_id, src, video_id, want)
+                fragments = [f for f in store.list_fragments(source_id) if f["status"] == "found"]
+                for f in store.list_fragments(source_id):
+                    if f["status"] != "used":
+                        continue
+                    fi = f["id"]
+                    name = _safe_name(f["description"] or f"clip_{fi}", fi)
+                    if not (out_dir / f"{name}.mp4").exists():
+                        fragments.append(f)
+            if not fragments:
+                self.on_progress("Фрагментов так и не нашлось - попробуй Обработать заново.")
+                return
+            # user asked for fewer clips than found - cut only the best ones
+            if want and len(fragments) > want:
+                top = sorted(fragments, key=lambda f: (-(f.get("score") or 0), f["start"]))[:want]
+                fragments = top
+            self.on_progress(f"Нарезаю {len(fragments)} клипов"
+                             + (f" (запрошено {want})" if want else "") + "...")
         cache_file = out_path / f"transcript_{video_id}.json"
         if not cache_file.exists():
             # older runs saved the cache under the file name (transcript_source.json)
