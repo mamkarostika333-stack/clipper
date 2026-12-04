@@ -903,12 +903,16 @@ class SourceManagerApp(tk.Tk):
             img = self._preview_img(r["id"], p)
             if img is None and Path(p).exists():
                 missing_previews.append((r["id"], p))
-            self.ctree.insert("", "end", image=img, values=(
+            vals = (
                 r["id"], p, _fmt_dur(r["duration"]),
                 f"{r['width'] or '?'}x{r['height'] or '?'}",
                 r["category"] or "",
                 CLIP_STATUS_RU.get(r["status"], r["status"]),
-            ))
+            )
+            if img is not None:
+                self.ctree.insert("", "end", image=img, values=vals)
+            else:
+                self.ctree.insert("", "end", values=vals)
         if missing_previews:
             self._preview_queue.extend(missing_previews)
             self._kick_previews()
