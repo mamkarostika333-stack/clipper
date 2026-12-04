@@ -45,12 +45,17 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
             "SPONSORBLOCK_CATS", "sponsor,selfpromo,interaction,intro,outro,preview"
         ).split(",") if c.strip()]
         if cats:
+            # force_keyframes=True makes yt-dlp re-encode the WHOLE video (100% CPU
+            # for minutes); False = stream copy, instant and near-zero CPU, but cut
+            # boundaries snap to keyframes (may drift by a couple of seconds).
+            accurate = os.environ.get("SPONSORBLOCK_ACCURATE", "0") == "1"
             opts["postprocessors"] = [
                 {"key": "SponsorBlock", "when": "after_filter"},
                 {"key": "ModifyChapters", "remove_sponsor_segments": cats,
-                 "force_keyframes": True},
+                 "force_keyframes": accurate},
             ]
-            print(f"      SponsorBlock: embedded ads will be cut if markers exist ({','.join(cats)})")
+            mode = "accurate (re-encodes the video once, high CPU)" if accurate else "fast (no CPU load, boundaries may drift ~1-2s)"
+            print(f"      SponsorBlock: embedded ads will be cut if markers exist ({','.join(cats)}; {mode})")
     sb_wanted = bool(opts.get("postprocessors"))
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(src, download=False)
