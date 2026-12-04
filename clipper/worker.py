@@ -259,12 +259,14 @@ class SourceWorker:
         self.on_progress(f"Расширенный анализ: добавлено фрагментов: {added}.")
         return added
 
-    def _full_fragments(self, source_id: int, src: str) -> list[dict]:
+    def _full_fragments(self, source_id: int, src: str,
+                        parts: int | None = None) -> list[dict]:
         """Mode 'whole video': sequential fragments covering the ENTIRE video.
 
-        Chunks are deterministic (0..duration, MAX_LEN each, short tail merged
-        into the previous chunk), so re-running the mode never duplicates
-        already-cut parts - chunks whose file already exists are skipped.
+        parts=None -> fixed MAX_LEN chunks (auto); parts=N -> the video is
+        divided EVENLY into N sequential parts. Either way chunks are
+        deterministic, so re-running the mode never duplicates already-cut
+        parts - chunks whose file already exists are skipped.
         """
         import os
         from .cutter import _safe_name
@@ -297,13 +299,21 @@ class SourceWorker:
             else:
                 missing.append(f)  # was cut before, file deleted - re-cut it
         chunks: list[tuple[float, float]] = []
-        t = 0.0
-        while t < dur - 0.5:
-            e = min(t + max_len, dur)
-            if 0 < dur - e < min_len:
-                e = dur  # don't leave a tiny tail clip
-            chunks.append((round(t, 2), round(e, 2)))
-            t = e
+        if parts and parts > 0:
+            step = dur / parts
+            for i in range(parts):
+                a = i * step
+                b = (i + 1) * step if i < parts - 1 else dur
+                if b - a > 0.5:
+                    chunks.append((round(a, 2), round(b, 2)))
+        else:
+            t = 0.0
+            while t < dur - 0.5:
+                e = min(t + max_len, dur)
+                if 0 < dur - e < min_len:
+                    e = dur  # don't leave a tiny tail clip
+                chunks.append((round(t, 2), round(e, 2)))
+                t = e
         for i, (a, b) in enumerate(chunks, start=1):
             if any(abs(a - s) < 1 and abs(b - e2) < 1 for s, e2 in done):
                 continue  # this part is already on disk - skip it
@@ -351,8 +361,8 @@ class SourceWorker:
         out_dir.mkdir(parents=True, exist_ok=True)
 
         if full:
-            # whole video, start to finish, sequential clips
-            fragments = self._full_fragments(source_id, src)
+            # whole video, start to finish, sequential clips (want = user count)
+            fragments = self._full_fragments(source_id, src, parts=want)
             if not fragments:
                 self.on_progress("Не получилось определить длину видео.")
                 return

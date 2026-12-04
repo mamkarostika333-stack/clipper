@@ -311,14 +311,29 @@ class SourceManagerApp(tk.Tk):
                 messagebox.showinfo("Весь ролик", "Не получилось определить длину видео.", parent=self)
                 return
             max_len = int(os.environ.get("MAX_LEN", "60"))
-            n = int(d // max_len) + (1 if d % max_len > 0 else 0)
+            n_auto = int(d // max_len) + (1 if d % max_len > 0 else 0)
+            msg = (f"Длина ролика: {int(d)} сек.\n\n"
+                   f"На сколько клипов нарезать весь ролик?\n"
+                   f"(Enter или пусто = автоматически: примерно {n_auto} клипов по ~{max_len} сек)")
+            ans = simpledialog.askstring("Весь ролик", msg, parent=self)
+            if ans is None:
+                return
+            ans = ans.strip()
+            if ans:
+                try:
+                    n = max(1, int(ans))
+                except ValueError:
+                    self.info.config(text="Не понял число - делю автоматически.")
+                    n = n_auto
+            else:
+                n = n_auto
             if not messagebox.askyesno(
                 "Весь ролик",
-                f"Длина ролика: {int(d)} сек.\nПолучится примерно {n} клипов подряд (по ~{max_len} сек,\n"
-                f"последний может быть короче).\n\nРезать весь ролик?",
+                f"Ролик {int(d)} сек -> {n} клипов подряд\n(примерно по {int(d / n)} сек каждый).\n\nРезать?",
                 parent=self,
             ):
                 return
+            want = n
         else:
             frs, lens = self._clip_capacity(sid)
             if not frs:
