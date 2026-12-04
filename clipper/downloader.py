@@ -46,11 +46,12 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
         ).split(",") if c.strip()]
         if cats:
             opts["postprocessors"] = [
-                {"key": "SponsorBlock", "when": "pre_process"},
+                {"key": "SponsorBlock", "when": "after_filter"},
                 {"key": "ModifyChapters", "remove_sponsor_segments": cats,
                  "force_keyframes": True},
             ]
             print(f"      SponsorBlock: embedded ads will be cut if markers exist ({','.join(cats)})")
+    sb_wanted = bool(opts.get("postprocessors"))
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(src, download=False)
     video_id = info.get("id", "video")
@@ -58,15 +59,25 @@ def download_video(src: str, out_dir: Path) -> tuple[str, str]:
     duration = info.get("duration")
 
     marker = out_dir / "source_id.txt"
+    sb_marker = out_dir / "source_sb.txt"
     path = out_dir / "source.mp4"
-    if path.exists() and marker.exists() and marker.read_text(encoding="utf-8").strip() == video_id:
+    reuse = path.exists() and marker.exists() and marker.read_text(encoding="utf-8").strip() == video_id
+    if reuse and sb_wanted and not sb_marker.exists():
+        # the file on disk was downloaded BEFORE SponsorBlock cutting existed
+        # (or with it disabled) - re-download once so embedded ads are cut
+        print("      source.mp4 was downloaded WITHOUT ad-cutting - re-downloading with SponsorBlock")
+        reuse = False
+    if reuse:
         print("      source.mp4 already downloaded for this video - reusing")
     else:
         for old in out_dir.glob("source.*"):
             old.unlink()
+        sb_marker.unlink(missing_ok=True)
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.extract_info(src, download=True)
         marker.write_text(video_id, encoding="utf-8")
+        if sb_wanted:
+            sb_marker.write_text(video_id, encoding="utf-8")
 
     if not path.exists():
         candidates = sorted(out_dir.glob("source.*"))
