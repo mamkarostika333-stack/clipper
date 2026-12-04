@@ -406,7 +406,7 @@ class SourceWorker:
             if want and len(fragments) > want:
                 top = sorted(fragments, key=lambda f: (-(f.get("score") or 0), f["start"]))[:want]
                 fragments = top
-            self.on_progress(f"Нарезаю {len(fragments)} клипов"
+            self.on_progress(f"Интересные моменты ИИ: нарезаю {len(fragments)} клипов"
                              + (f" (запрошено {want})" if want else "") + "...")
         cache_file = out_path / f"transcript_{video_id}.json"
         if not cache_file.exists():
@@ -446,16 +446,21 @@ class SourceWorker:
                 _write_caption_file(clip_path, f)
                 done += 1
                 continue
-            eff_start = pad_start(f["start"], f["end"], max_len=max_len, segments=segments)
-            # lead-in must not reach into the previous clip's content
-            if prev_end is not None and eff_start < prev_end:
-                if f["end"] - prev_end >= min_len:
-                    eff_start = prev_end
-                else:
-                    prev_end = f["end"]
-                    done += 1
-                    continue  # fragment sits inside the previous clip - skip
-            eff_end = pad_end(f["end"], segments, max_end=eff_start + max_len)
+            if full:
+                # whole-video mode: the chunk IS the clip - exact boundaries,
+                # no lead-in padding and no max_len cap (parts can be minutes long)
+                eff_start, eff_end = f["start"], f["end"]
+            else:
+                eff_start = pad_start(f["start"], f["end"], max_len=max_len, segments=segments)
+                # lead-in must not reach into the previous clip's content
+                if prev_end is not None and eff_start < prev_end:
+                    if f["end"] - prev_end >= min_len:
+                        eff_start = prev_end
+                    else:
+                        prev_end = f["end"]
+                        done += 1
+                        continue  # fragment sits inside the previous clip - skip
+                eff_end = pad_end(f["end"], segments, max_end=eff_start + max_len)
             prev_end = eff_end
             print(f"      clip {idx}: {eff_start:.1f}s - {eff_end:.1f}s of the video", flush=True)
             srt = build_srt(segments, eff_start, eff_end, out_dir / f"{name}.srt") if segments else None
@@ -468,7 +473,8 @@ class SourceWorker:
                 self.on_progress(f"Клип {idx}/{total} не удался: {str(e)[:120]}")
                 continue
             meta = library.ffprobe_meta(clip_path)
-            ok, reasons = qc.check_clip(clip_path, meta, min_len=min_len, max_len=max_len)
+            ok, reasons = qc.check_clip(clip_path, meta, min_len=min_len,
+                                        max_len=max(max_len, eff_end - eff_start + 1))
             cid = store.add_clip(
                 path=str(clip_path), source_id=source_id, fragment_id=f["id"],
                 duration=(meta or {}).get("duration"),
