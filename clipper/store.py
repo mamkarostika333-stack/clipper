@@ -105,6 +105,13 @@ def _migrate(con: sqlite3.Connection) -> None:
         for col in ("caption", "hashtags"):
             if col not in cols:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT DEFAULT ''")
+    # one-time repair: sources stuck in status 'error' only because the LLM
+    # (interesting moments) failed - their transcript is cached and simple
+    # cutting works fine, so unblock them
+    con.execute(
+        "UPDATE sources SET status='analyzed', error='' "
+        "WHERE status='error' AND error LIKE '%no candidates%'"
+    )
 
 
 def connect() -> sqlite3.Connection:

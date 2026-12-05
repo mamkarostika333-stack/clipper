@@ -56,8 +56,14 @@ class SourceWorker:
             msg = str(e)[:300]
             if "getaddrinfo" in msg:
                 msg = "YouTube недоступен — включи v2rayN (VPN) и попробуй снова: " + msg
-            store.set_status(source_id, "error", msg)
-            self.on_progress(f"Ошибка: {msg[:160]}")
+            if "no candidates" in msg:
+                # transcript is ready and cached; only the LLM (interesting
+                # moments) failed - simple cutting still works, don't block it
+                store.set_status(source_id, "analyzed")
+                self.on_progress("ИИ не нашёл интересные моменты (проверь ключи ИИ и VPN). Но нарезка работает: ✂ Создать клипы → НЕТ.")
+            else:
+                store.set_status(source_id, "error", msg)
+                self.on_progress(f"Ошибка: {msg[:160]}")
         finally:
             self.busy.release()
 
