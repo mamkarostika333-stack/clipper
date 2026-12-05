@@ -13,6 +13,38 @@ SUB_STYLE = (
 )
 
 
+def nvenc_check() -> tuple[bool, str]:
+    """Check if GPU (NVENC) encoding works with the local ffmpeg.
+
+    Returns (available, reason): reason is one of
+    "ok" | "ffmpeg" | "build" | "driver" | "test".
+    """
+    try:
+        out = subprocess.run(
+            [_ffmpeg_bin(), "-hide_banner", "-encoders"],
+            capture_output=True, text=True, timeout=30,
+        ).stdout
+    except Exception:
+        return False, "ffmpeg"
+    if "h264_nvenc" not in out:
+        return False, "build"
+    try:
+        p = subprocess.run(
+            [_ffmpeg_bin(), "-hide_banner", "-loglevel", "error",
+             "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.2:r=25",
+             "-frames:v", "5", "-c:v", "h264_nvenc", "-f", "null", "-"],
+            capture_output=True, timeout=60,
+        )
+    except Exception:
+        return False, "test"
+    if p.returncode == 0:
+        return True, "ok"
+    raw = p.stderr.decode("utf-8", "replace").lower()
+    if "driver" in raw or "api version" in raw or "nvenc" in raw:
+        return False, "driver"
+    return False, "test"
+
+
 def _safe_name(title: str, index: int) -> str:
     slug = re.sub(r"[^\w\s-]", "", title, flags=re.UNICODE).strip().lower()
     slug = re.sub(r"[\s_-]+", "_", slug) or "clip"

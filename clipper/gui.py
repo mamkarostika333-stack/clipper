@@ -7,6 +7,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import export as export_mod
+from . import cutter as cutter_mod
 from . import library, publish as publish_mod, store, tt_upload as tt_mod, yt_upload as yt_mod
 from .worker import SourceWorker
 
@@ -1056,7 +1057,30 @@ class SourceManagerApp(tk.Tk):
         )
 
 
+def _gpu_report() -> None:
+    """Print once at startup whether clip rendering will use the GPU."""
+    try:
+        ok, reason = cutter_mod.nvenc_check()
+    except Exception:
+        return
+    if ok:
+        print("GPU-проверка: NVENC доступен - клипы рендерятся на видеокарте, процессор почти свободен", flush=True)
+        return
+    if reason == "ffmpeg":
+        print("GPU-проверка: ffmpeg не найден - проверь папку ffmpeg\\bin", flush=True)
+    elif reason == "build":
+        print("GPU-проверка: в сборке ffmpeg\\bin НЕТ NVENC - клипы будут рендериться на ПРОЦЕССОРЕ (высокая нагрузка).", flush=True)
+        print("  Исправление: скачай ffmpeg 'full build' с gyan.dev и замени файлы в ffmpeg\\bin", flush=True)
+    elif reason == "driver":
+        print("GPU-проверка: NVENC не работает (драйвер NVIDIA старый или не виден) - клипы будут рендериться на ПРОЦЕССОРЕ (высокая нагрузка).", flush=True)
+        print("  Исправление: обнови драйвер видеокарты на nvidia.com (GTX 1050 Ti - Game Ready driver).", flush=True)
+    else:
+        print("GPU-проверка: NVENC не заработал - клипы будут рендериться на ПРОЦЕССОРЕ (высокая нагрузка нормальна).", flush=True)
+        print("  Исправление: обнови драйвер NVIDIA; детали ошибки - в ffmpeg_error.txt рядом с клипом.", flush=True)
+
+
 def run_gui() -> None:
+    threading.Thread(target=_gpu_report, daemon=True).start()
     app = SourceManagerApp()
     app.mainloop()
 
