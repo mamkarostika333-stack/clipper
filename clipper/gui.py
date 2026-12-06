@@ -1013,11 +1013,12 @@ class SourceManagerApp(tk.Tk):
         if missing_previews:
             self._preview_queue.extend(missing_previews)
             self._kick_previews()
-        # source picker (analyzed/processed only)
+        # source picker (cutting is allowed for these statuses -
+        # "downloaded" = Download-only, cuttable without AI since sm36z)
         current = self.src_pick.get()
         options = [
             f"{r['id']} | {(r['title'] or r['url'] or r['path'])[:60]}"
-            for r in rows if r["status"] in ("analyzed", "processed")
+            for r in rows if r["status"] in ("analyzed", "processed", "downloaded")
         ]
         self.src_pick["values"] = options
         if current in options:
