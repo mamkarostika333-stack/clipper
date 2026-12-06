@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 from .pipeline import run_pipeline
 
-BUILD = "2026-12-01-sm37b"
+BUILD = "2026-12-01-sm37c"
 
 
 def main() -> None:

@@ -366,6 +366,15 @@ class SourceWorker:
             t = e
         if parts and parts > 0:
             chunks = chunks[:parts]
+        total = len(chunks)
+        srow = store.get_source(source_id) or {}
+        stitle = (srow.get("title") or "").strip()
+
+        def _auto_caption(i: int) -> str:
+            base = stitle or "Видео"
+            return f"{base} - часть {i} из {total}"
+
+        auto_tags = "#shorts"
         out_dir = Path("output") / resolve_video_id(src, "", Path("output"))
         con = store.connect()
         try:
@@ -401,13 +410,35 @@ class SourceWorker:
         finally:
             con.close()
         # create fragments for chunks that are not already on disk
+        backfill: list[tuple[int, str]] = []
         for i, (a, b) in enumerate(chunks, start=1):
-            if any(abs(k["start"] - a) < 1 and abs(k["end"] - b) < 1 for k in kept):
-                continue  # this part is already cut - keep the existing one
+            match = next(
+                (k for k in kept if abs(k["start"] - a) < 1 and abs(k["end"] - b) < 1),
+                None,
+            )
+            if match is not None:
+                # this part is already cut - keep the existing one;
+                # backfill an auto description if the fragment has none (no AI)
+                if not (match.get("caption") or "").strip():
+                    backfill.append((match["id"], _auto_caption(i)))
+                continue
             store.add_fragment(
                 source_id, start=a, end=b, duration=round(b - a, 2),
                 description=f"Весь ролик часть {i}", topic="full", score=0,
+                caption=_auto_caption(i), hashtags=auto_tags,
             )
+        if backfill:
+            con = store.connect()
+            try:
+                for fid, cap in backfill:
+                    con.execute(
+                        "UPDATE fragments SET caption=? WHERE id=?"
+                        " AND (caption IS NULL OR caption='')",
+                        (cap, fid),
+                    )
+                con.commit()
+            finally:
+                con.close()
         return [f for f in store.list_fragments(source_id) if f["topic"] == "full"]
 
     def _generate_clips(self, source_id: int, want: int | None = None,
