@@ -11,6 +11,52 @@ from .pipeline import (
 )
 from .transcribe import Segment, transcribe
 
+_STOPWORDS = {
+    "это", "что", "как", "так", "все", "всё", "быть", "чтобы", "который",
+    "которые", "когда", "там", "или", "если", "для", "его", "их", "ним",
+    "она", "они", "тоже", "только", "очень", "теперь", "потом", "даже",
+    "ведь", "вот", "меня", "тебя", "себя", "человек", "люди", "друзья",
+    "the", "and", "that", "this", "with", "for", "you", "your", "have",
+    "just", "like", "was", "were", "they", "them", "from", "what", "when",
+    "will", "about", "would", "could", "there", "their", "going", "gonna",
+}
+
+
+def _keywords(text: str, n: int = 3) -> list[str]:
+    """Top-n meaningful words of the text (stable order, no AI)."""
+    import re as _re
+    words = _re.findall(r"[а-яёa-z]{4,}", text.lower())
+    counts: dict[str, int] = {}
+    first: dict[str, int] = {}
+    for i, w in enumerate(words):
+        if w in _STOPWORDS:
+            continue
+        counts[w] = counts.get(w, 0) + 1
+        first.setdefault(w, i)
+    ranked = sorted(counts, key=lambda w: (-counts[w], first[w]))
+    return ranked[:n]
+
+
+def _caption_from_text(text: str) -> tuple[str, str]:
+    """Build (caption, hashtags) from the real speech of a clip part."""
+    import re as _re
+    if not text:
+        return "", ""
+    text = _re.sub(r"\[[^\]]*\]", " ", text)  # [music], [applause]
+    text = _re.sub(r"\s+", " ", text).strip()
+    best = ""
+    for part in _re.split(r"(?<=[.!?…])\s+", text):
+        if len(part.split()) >= 4:  # first meaningful sentence
+            best = part.strip()
+            break
+    if not best:
+        best = text[:120].rsplit(" ", 1)[0] if len(text) > 120 else text
+    if len(best) > 120:
+        best = best[:120].rsplit(" ", 1)[0] + "…"
+    tags = " ".join("#" + w for w in _keywords(text))
+    tags = (tags + " #shorts").strip()
+    return best, tags
+
 
 def _write_caption_file(clip_path: Path, fragment: dict) -> None:
     """Save description + hashtags next to the clip for easy copy-paste when posting."""
@@ -335,6 +381,43 @@ class SourceWorker:
         self.on_progress(f"Расширенный анализ: добавлено фрагментов: {added}.")
         return added
 
+    def _unique_captions(self, source_id: int, fragments: list[dict],
+                         segments: list) -> None:
+        """Fill empty/template captions with UNIQUE text built from the real
+        speech of each part (local transcript - no AI, no rate limits).
+        Real AI captions are never touched."""
+        import os
+        import re as _re
+        if not segments or os.environ.get("SIMPLE_SUBS", "1") != "1":
+            return
+        auto = _re.compile(r" - часть \d+ из \d+$")
+        targets = [
+            f for f in fragments
+            if not (f.get("caption") or "").strip()
+            or auto.search((f.get("caption") or "").strip())
+        ]
+        if not targets:
+            return
+        con = store.connect()
+        try:
+            for f in targets:
+                a, b = float(f["start"]), float(f["end"])
+                text = " ".join(
+                    s.text for s in segments
+                    if s.end > a + 0.5 and s.start < b - 0.5
+                ).strip()
+                cap, tags = _caption_from_text(text)
+                if not cap:
+                    continue
+                f["caption"], f["hashtags"] = cap, tags
+                con.execute(
+                    "UPDATE fragments SET caption=?, hashtags=? WHERE id=?",
+                    (cap, tags, f["id"]),
+                )
+            con.commit()
+        finally:
+            con.close()
+
     def _full_fragments(self, source_id: int, src: str,
                         parts: int | None = None) -> list[dict]:
         """Mode 'whole video': EXACTLY N sequential fragments, 0..end.
@@ -520,7 +603,28 @@ class SourceWorker:
             alt = out_path / f"transcript_{Path(src).stem}.json"
             if alt.exists():
                 cache_file = alt
-        segments = _load_segments(cache_file, src) or []
+        segments = _load_segments(cache_file, src)
+        if not segments and os.environ.get("SIMPLE_SUBS", "1") == "1":
+            # no transcript yet - create one LOCALLY (Whisper, no API limits).
+            # Needed for subtitles AND unique descriptions of simple clips.
+            self.on_progress("Расшифровываю видео локально (Whisper) - нужно для субтитров и уникальных описаний, займёт пару минут...")
+            try:
+                segments = transcribe(
+                    src, model_size=os.environ.get("WHISPER_MODEL", "small"),
+                    language=os.environ.get("LANGUAGE") or None,
+                )
+                cache_file.write_text(
+                    _json.dumps(
+                        [{"start": s.start, "end": s.end, "text": s.text} for s in segments],
+                        ensure_ascii=False, indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+                self.on_progress(f"Расшифровка готова: {len(segments)} фрагментов речи.")
+            except Exception as e:
+                print(f"      transcription failed: {e}", flush=True)
+                segments = []
+        segments = segments or []
 
         webcam = resolve_webcam(src, video_id, out_path)
         if webcam:
@@ -529,6 +633,13 @@ class SourceWorker:
         min_len = int(os.environ.get("MIN_LEN", "15"))
         max_len = int(os.environ.get("MAX_LEN", "60"))
         store.set_status(source_id, "analyzing")
+
+        # unique descriptions + hashtags from the real speech of each part
+        # (AI clips keep their own texts - only EMPTY captions are filled)
+        try:
+            self._unique_captions(source_id, fragments, segments)
+        except Exception as e:
+            print(f"      unique captions failed: {e}", flush=True)
 
         total, done, failed = len(fragments), 0, 0
         print(f"      cutting {total} clips (subs: {'yes' if segments else 'NO - transcript not loaded!'}, webcam: {'yes' if webcam else 'no'})", flush=True)
