@@ -476,6 +476,11 @@ def _ask_llm(prompt: str, transcript: str) -> str:
             "GEMINI_API_KEY (free, from aistudio.google.com) or MISTRAL_API_KEY "
             "(free, from console.mistral.ai) in .env"
         )
+    # LLM_PRIMARY=Gemini (or Groq/Mistral/LLM/ProxyAPI) - try that provider FIRST
+    primary = os.environ.get("LLM_PRIMARY", "").strip().lower()
+    if primary:
+        providers.sort(key=lambda p: 0 if p[0].lower() == primary else 1)
+    print(f"      LLM providers: {', '.join(name for name, _ in providers)}", flush=True)
     errors: list[str] = []
     for name, fn in providers:
         try:
